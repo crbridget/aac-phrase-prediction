@@ -1,0 +1,44 @@
+"""Text helpers shared by cleaning, modeling and evaluation.
+
+Use `words()` everywhere text is split into words, so word counts,
+n-gram training and keystroke-savings scoring all agree.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .imessage import Message
+
+URL_RE = re.compile(r"https?://\S+")
+WORD_RE = re.compile(r"[A-Za-z']+")
+QUOTE_MAP = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
+
+
+def normalize(text: str) -> str:
+    text = text.translate(QUOTE_MAP)
+    text = re.sub(r"\s+", " ", text)  # her runs of spaces and blank lines
+    return text.strip()
+
+
+def words(text: str) -> list[str]:
+    return [w.strip("'").lower() for w in WORD_RE.findall(text) if w.strip("'")]
+
+
+def is_emoji_only(text: str) -> bool:
+    return bool(text) and not any(
+        unicodedata.category(c)[0] in ("L", "N") for c in text
+    )
+
+
+def classify(msg: Message) -> str:
+    if msg.has_url:
+        return "link"  # shared links carry pasted preview text, not her words
+    if not msg.text:
+        return "attachment" if msg.n_attachments else "system"
+    if is_emoji_only(msg.text):
+        return "emoji"
+    return "text"
