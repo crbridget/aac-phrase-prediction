@@ -37,14 +37,10 @@ messages["seen_in_train"] = messages["text"].isin(train_texts).astype(int)
 messages.to_csv(SPLITS / "messages_split.csv", index=False)  # for debugging, regenerate anytime
 
 her_words = messages[is_her_words]
-files = {
-    "train": ["id", "timestamp", "text"],
-    "val": ["id", "text"],
-    "test": ["id", "text", "prev_text", "prev_is_her", "seen_in_train"],
-}
-for split, cols in files.items():
+COLS = ["id", "timestamp", "text", "prev_text", "prev_is_her", "seen_in_train"]  # same for every split
+for split in ["train", "val", "test"]:
     rows = her_words[her_words["split"] == split]
-    rows[cols].to_csv(SPLITS / f"{split}.csv", index=False)
+    rows[COLS].to_csv(SPLITS / f"{split}.csv", index=False)
     print(f"{split}: {len(rows)} messages")
 
 test = her_words[her_words["split"] == "test"]
