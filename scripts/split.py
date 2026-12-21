@@ -31,8 +31,9 @@ messages["prev_text"] = messages["prev_id"].map(by_id["text"])
 messages["prev_is_her"] = messages["prev_id"].map(by_id["is_her"]).astype("Int64")
 
 # seen_in_train: same words as one of her train messages
+is_her_words = messages["is_her"] & (messages["kind"] == WORD_KIND)
 train_texts = set(messages.loc[is_her_words & (messages["split"] == "train"), "text"].map(match_key))
-messages["seen_in_train"] = messages["text"].map(match_key).isin(train_texts).astype(int)
+messages["seen_in_train"] = messages["text"].fillna("").map(match_key).isin(train_texts).astype(int)
 
 messages.to_csv(SPLITS / "messages_split.csv", index=False)  # for debugging, regenerate anytime
 
