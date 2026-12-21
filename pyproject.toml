@@ -1,0 +1,30 @@
+[project]
+name = "aac-phrase-prediction"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Bridget", email = "crampton.b@northeastern.edu" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "datasets>=5.2.0",
+    "jupyter>=1.1.1",
+    "matplotlib>=3.10.9",
+    "nltk>=3.10.4",
+    "numpy>=2.2.6",
+    "onnx>=1.23.2",
+    "onnxruntime>=1.23.2",
+    "optimum>=2.3.1",
+    "pandas>=2.3.3",
+    "pytest>=9.2.0",
+    "torch>=2.14.1",
+    "transformers>=5.20.2",
+]
+
+[project.scripts]
+aac-phrase-prediction = "aac_phrase_prediction:main"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"

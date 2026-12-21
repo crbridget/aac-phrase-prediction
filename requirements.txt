@@ -1,0 +1,12 @@
+pandas            # cleaning and splitting
+numpy
+nltk              # n-gram models
+torch             # DistilGPT2 fine-tuning
+transformers
+datasets          # loading the AAC corpus
+onnx              # exporting the model for the browser
+onnxruntime       # checking the exported model
+optimum           # transformers to ONNX export
+jupyter
+pytest
+matplotlib        # evaluation plots
