@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .fixes import in_dictionary, load_dictionary
 from .imessage import Message
-from .text import words
+from ..text import words
 
 
 def her_text_messages(msgs: list[Message], her: str) -> list[Message]:

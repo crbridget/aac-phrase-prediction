@@ -2,6 +2,7 @@
 
 import pandas as pd
 from pathlib import Path
+from aac.text import match_key
 
 VAL_START = "2026-06-01"   # val: Jun 1 to Aug 31
 TEST_START = "2026-09-01"  # test: Sep 1 onward
@@ -29,10 +30,9 @@ by_id = messages.set_index("id")
 messages["prev_text"] = messages["prev_id"].map(by_id["text"])
 messages["prev_is_her"] = messages["prev_id"].map(by_id["is_her"]).astype("Int64")
 
-# seen_in_train: exact text match against her train messages only
-is_her_words = messages["is_her"] & (messages["kind"] == WORD_KIND)
-train_texts = set(messages.loc[is_her_words & (messages["split"] == "train"), "text"])
-messages["seen_in_train"] = messages["text"].isin(train_texts).astype(int)
+# seen_in_train: same words as one of her train messages
+train_texts = set(messages.loc[is_her_words & (messages["split"] == "train"), "text"].map(match_key))
+messages["seen_in_train"] = messages["text"].map(match_key).isin(train_texts).astype(int)
 
 messages.to_csv(SPLITS / "messages_split.csv", index=False)  # for debugging, regenerate anytime
 

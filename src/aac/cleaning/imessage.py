@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .text import URL_RE, normalize
+from ..text import URL_RE, normalize
 
 # "Oct 25, 2020  9:57:35 PM" plus an optional "(Read by ...)" suffix.
 TS_RE = re.compile(r"^([A-Z][a-z]{2} [ \d]\d, \d{4} +\d{1,2}:\d{2}:\d{2} [AP]M)(.*)$")

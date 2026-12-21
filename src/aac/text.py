@@ -11,7 +11,7 @@ import unicodedata
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .imessage import Message
+    from .cleaning.imessage import Message
 
 URL_RE = re.compile(r"https?://\S+")
 WORD_RE = re.compile(r"[A-Za-z']+")
@@ -42,3 +42,7 @@ def classify(msg: Message) -> str:
     if is_emoji_only(msg.text):
         return "emoji"
     return "text"
+
+def match_key(text: str) -> str:
+    """Key for deciding if two messages are the same: words only, lowercase."""
+    return " ".join(words(text))

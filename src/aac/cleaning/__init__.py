@@ -9,6 +9,6 @@
 
 from .imessage import Message
 from .pipeline import clean
-from .text import normalize, words
+from ..text import normalize, words
 
 __all__ = ["Message", "clean", "normalize", "words"]
