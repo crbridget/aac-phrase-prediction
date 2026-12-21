@@ -25,11 +25,11 @@ def group_phrases(hers: list[Message]) -> dict[str, list[Message]]:
 def write_messages_csv(msgs: list[Message], her: str, path: Path) -> None:
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["id", "timestamp", "sender", "is_her", "kind", "text",
+        w.writerow(["id", "timestamp", "is_her", "kind", "text",
                     "n_words", "n_attachments", "edited", "nested_reply",
                     "spelling_fixes", "raw"])
         for m in msgs:
-            w.writerow([m.id, m.ts.isoformat(), m.sender, int(m.sender == her),
+            w.writerow([m.id, m.ts.isoformat(), int(m.sender == her),
                         m.kind, m.text, len(words(m.text)), m.n_attachments,
                         int(m.edited), int(m.nested), "; ".join(m.fixes), m.raw])
 
