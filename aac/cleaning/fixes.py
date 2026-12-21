@@ -13,6 +13,11 @@ from pathlib import Path
 
 
 def load_spelling_map(path: Path) -> dict[str, str]:
+    """ 
+    Loads spelling map, turning it from CSV to dictionary.
+    Input: spelling map csv path (path)
+    Output: dictionary where key is mispelled word and value is correctly spelled word (dict)
+    """
     if not path.exists():
         return {}
     with path.open(newline="", encoding="utf-8") as f:
@@ -21,6 +26,11 @@ def load_spelling_map(path: Path) -> dict[str, str]:
 
 
 def apply_spelling(text: str, spelling: dict[str, str]) -> tuple[str, list[str]]:
+    """
+    Applies spelling fix to word using spelling dict. 
+    Input: word to be fixed (str) and spelling map (dict)
+    Ouput: tuple with word with new correct spelling (str) and list showing fix (e.g. 'bridet→Bridget') 
+    """
     fixes: list[str] = []
     if not spelling:
         return text, fixes
@@ -62,3 +72,9 @@ def in_dictionary(w: str, dictionary: set[str]) -> bool:
     # doubled consonant: "shopping" -> "shop"
     m = re.search(r"(.)\1(ing|ed)$", w)
     return bool(m) and w[: -len(m.group(2)) - 1] in dictionary
+
+
+if __name__ == "__main__":
+    spelling_map = load_spelling_map( Path("data") / "spelling_map.csv")
+
+    print(apply_spelling('ceriod', spelling_map))
