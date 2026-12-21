@@ -1,4 +1,4 @@
-"""Write messages.csv, her_phrases.csv and review.md."""
+"""Write messages.csv and review.md."""
 
 from __future__ import annotations
 
@@ -15,13 +15,6 @@ def her_text_messages(msgs: list[Message], her: str) -> list[Message]:
     return [m for m in msgs if m.sender == her and m.kind == "text"]
 
 
-def group_phrases(hers: list[Message]) -> dict[str, list[Message]]:
-    groups: dict[str, list[Message]] = {}
-    for m in hers:
-        groups.setdefault(m.text, []).append(m)
-    return groups
-
-
 def write_messages_csv(msgs: list[Message], her: str, path: Path) -> None:
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
@@ -32,15 +25,6 @@ def write_messages_csv(msgs: list[Message], her: str, path: Path) -> None:
             w.writerow([m.id, m.ts.isoformat(), int(m.sender == her),
                         m.kind, m.text, len(words(m.text)), m.n_attachments,
                         int(m.edited), int(m.nested), "; ".join(m.fixes), m.raw])
-
-
-def write_phrases_csv(groups: dict[str, list[Message]], path: Path) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["text", "count", "first_used", "last_used", "n_words"])
-        for text, ms in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-            w.writerow([text, len(ms), ms[0].ts.date().isoformat(),
-                        ms[-1].ts.date().isoformat(), len(words(text))])
 
 
 def summary_lines(msgs: list[Message], her: str) -> list[str]:
@@ -92,6 +76,5 @@ def write_outputs(msgs: list[Message], her: str, out_dir: Path, long_words: int,
                   spelling: dict[str, str]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     write_messages_csv(msgs, her, out_dir / "messages.csv")
-    write_phrases_csv(group_phrases(her_text_messages(msgs, her)), out_dir / "her_phrases.csv")
     review = review_lines(msgs, her, long_words, spelling)
     (out_dir / "review.md").write_text("\n".join(review) + "\n", encoding="utf-8")
