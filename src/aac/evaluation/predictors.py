@@ -1,0 +1,113 @@
+"""The predictor interface every setup implements, and the first setups.
+
+A predictor gets what she has typed so far and returns ranked suggestions:
+
+    predict(context, partial, k) -> list[Suggestion]
+
+    context  units of the message so far (lowercase words and numbers;
+             see text.units)
+    partial  letters typed of the current word, "" at a word boundary
+    k        how many suggestions to return at most
+
+A Suggestion's `units` is what picking it inserts, starting with the current
+word: a word suggestion is one unit, a phrase is the rest of the phrase.
+"""
+
+from __future__ import annotations
+
+import csv
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, Protocol
+
+from ..text import units
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    text: str               # what the button shows
+    units: tuple[str, ...]  # what picking it inserts, from the current word on
+
+
+class Predictor(Protocol):
+    name: str
+
+    def predict(self, context: list[str], partial: str, k: int) -> list[Suggestion]: ...
+
+
+def word(u: str) -> Suggestion:
+    return Suggestion(u, (u,))
+
+
+class PhraseBank:
+    """Her phrases, best score first, that start with everything typed so far."""
+
+    name = "phrase_bank"
+
+    def __init__(self, rows: Iterable[dict]):
+        """rows: dicts with text and score, like build_phrase_bank's output."""
+        rows = sorted(rows, key=lambda r: -float(r["score"]))
+        self.phrases, seen = [], set()
+        for r in rows:  # skip emoji-only phrases and repeats once emoji are dropped
+            u = tuple(units(r["text"]))
+            if u and u not in seen:
+                seen.add(u)
+                self.phrases.append((r["text"], u))
+
+    @classmethod
+    def from_csv(cls, path: Path) -> "PhraseBank":
+        with path.open(newline="", encoding="utf-8") as f:
+            return cls(list(csv.DictReader(f)))
+
+    def predict(self, context, partial, k):
+        n, ctx = len(context), tuple(context)
+        out = []
+        for text, u in self.phrases:
+            if len(u) > n and u[:n] == ctx and u[n].startswith(partial):
+                out.append(Suggestion(text, u[n:]))
+                if len(out) == k:
+                    break
+        return out
+
+
+class Unigram:
+    """Her most frequent units that start with the letters typed. Ignores context.
+
+    A sanity baseline, not a real model: anything worth keeping should beat it.
+    """
+
+    name = "unigram"
+
+    def __init__(self, texts: Iterable[str]):
+        counts = Counter(u for t in texts for u in units(t))
+        self.ranked = [u for u, _ in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+
+    def predict(self, context, partial, k):
+        out = []
+        for u in self.ranked:
+            if u.startswith(partial):
+                out.append(word(u))
+                if len(out) == k:
+                    break
+        return out
+
+
+class Mixed:
+    """Phrase slots and word slots on one grid.
+
+    Up to `phrase_slots` buttons go to phrases and the rest to words. If one
+    side has too few suggestions, the other fills its empty slots.
+    """
+
+    def __init__(self, phrases: Predictor, words: Predictor, phrase_slots: int):
+        self.phrases, self.words, self.phrase_slots = phrases, words, phrase_slots
+        self.name = f"{phrases.name}+{words.name}:{phrase_slots}"
+
+    def predict(self, context, partial, k):
+        p = self.phrases.predict(context, partial, k)
+        seen = {s.units for s in p}
+        w = [s for s in self.words.predict(context, partial, k) if s.units not in seen]
+        take_p = p[:self.phrase_slots]
+        take_w = w[:k - len(take_p)]
+        return take_p + take_w + p[len(take_p):][:k - len(take_p) - len(take_w)]

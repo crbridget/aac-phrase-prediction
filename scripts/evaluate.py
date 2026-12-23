@@ -1,0 +1,106 @@
+"""Score prediction setups by simulating her typing val or test messages.
+
+Setups are built from train only; the phrase bank is built in memory with
+--min-count and --half-life (defaults from aac/phrases.py). Name setups on
+the command line:
+
+    phrase_bank            her phrase bank alone
+    unigram                her most frequent words (sanity baseline)
+    phrase_bank+unigram:4  both on one grid, 4 of the k slots for phrases
+
+Tune choices (like the phrase slots) on val; run test only for final scores.
+tune_phrases.py tries phrase bank settings on val.
+Primary metric, chosen before any results: ksr_all at k=10, refresh=letter.
+
+Writes:
+    results/results.csv      one row per setup, phrase settings, split, k
+                             and refresh; re-running one replaces its row
+    results/per_message/     one row per message, for reading the misses.
+                             Holds her messages: kept out of git.
+"""
+
+import argparse
+import re
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+from aac.evaluation import evaluate
+from aac.evaluation.setups import build_setups
+from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
+
+ROOT = Path(__file__).resolve().parent.parent
+SPLITS = ROOT / "data" / "splits"
+RESULTS = ROOT / "results"
+DEFAULT_SETUPS = ["phrase_bank", "unigram", "phrase_bank+unigram:2",
+                  "phrase_bank+unigram:4", "phrase_bank+unigram:6"]
+KEY = ["setup", "min_count", "half_life", "split", "k", "refresh"]
+
+
+def half_life(value):
+    """Days, or 0 / none for no recency fading."""
+    return None if value.lower() in ("0", "none") else float(value)
+
+
+def save(summaries, per_message, split):
+    RESULTS.mkdir(exist_ok=True)
+    path = RESULTS / "results.csv"
+    new = pd.DataFrame(summaries)
+    if path.exists():
+        old = pd.read_csv(path)
+        keep = ~old.set_index(KEY).index.isin(new.set_index(KEY).index)
+        new = pd.concat([old[keep], new], ignore_index=True)
+    new.sort_values(KEY).to_csv(path, index=False)
+
+    folder = RESULTS / "per_message"
+    folder.mkdir(exist_ok=True)
+    for (setup, k, refresh), rows in per_message.items():
+        safe = re.sub(r"[^\w]+", "_", setup)
+        pd.DataFrame(rows).to_csv(folder / f"{safe}_{split}_k{k}_{refresh}.csv", index=False)
+    # per-message files are for the last settings run, not every setting
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--split", choices=["val", "test"], default="val")
+    parser.add_argument("--setups", nargs="+", default=DEFAULT_SETUPS)
+    parser.add_argument("--k", nargs="+", type=int, default=[8, 10, 12])
+    parser.add_argument("--refresh", nargs="+", choices=["letter", "word"], default=["letter", "word"])
+    parser.add_argument("--min-count", type=int, default=MIN_COUNT, help="phrase bank: fewest uses")
+    parser.add_argument("--half-life", type=half_life, default=HALF_LIFE_DAYS,
+                        help="phrase bank: recency half-life in days, or none")
+    args = parser.parse_args()
+
+    train = pd.read_csv(SPLITS / "train.csv")
+    messages = pd.read_csv(SPLITS / f"{args.split}.csv").fillna({"text": ""}).to_dict("records")
+    try:
+        setups = build_setups(args.setups, train, args.min_count, args.half_life)
+    except ValueError as e:
+        raise SystemExit(e)
+    settings = {"min_count": args.min_count, "half_life": args.half_life or 0}
+    summaries, per_message = [], {}
+    for predictor in setups:
+        for k in args.k:
+            for refresh in args.refresh:
+                summary, rows = evaluate(predictor, messages, k, refresh)
+                summaries.append({**summary, **settings, "split": args.split,
+                                  "date": date.today().isoformat()})
+                per_message[(predictor.name, k, refresh)] = rows
+
+    path = save(summaries, per_message, args.split)
+    table = pd.DataFrame(summaries)
+    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "acc_all", "median_ms"]
+    print(f"{args.split}: {table['n_messages'].iloc[0]} messages "
+          f"({table['n_seen'].iloc[0]} seen in train, {table['n_new'].iloc[0]} new)\n")
+    print(table[cols].to_string(index=False))
+
+    primary = table[(table["k"] == 10) & (table["refresh"] == "letter")]
+    if len(primary):
+        best = primary.loc[primary["ksr_all"].idxmax()]
+        print(f"\nprimary metric (ksr_all, k=10, refresh=letter): best is {best['setup']} at {best['ksr_all']:.1%}")
+    print(f"\nWrote {path.relative_to(ROOT)} and results/per_message/")
+
+
+if __name__ == "__main__":
+    main()

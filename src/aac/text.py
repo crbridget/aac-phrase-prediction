@@ -1,7 +1,9 @@
 """Text helpers shared by cleaning, modeling and evaluation.
 
 Use `words()` everywhere text is split into words, so word counts,
-n-gram training and keystroke-savings scoring all agree.
+n-gram training and keystroke-savings scoring all agree. `units()` is
+`words()` plus numbers: what the app would speak, which the evaluation
+harness counts taps over. Emoji aren't spoken, so they aren't units.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ if TYPE_CHECKING:
 
 URL_RE = re.compile(r"https?://\S+")
 WORD_RE = re.compile(r"[A-Za-z']+")
+UNIT_RE = re.compile(r"[A-Za-z']+|[0-9]+")
 QUOTE_MAP = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 
 
@@ -26,6 +29,19 @@ def normalize(text: str) -> str:
 
 def words(text: str) -> list[str]:
     return [w.strip("'").lower() for w in WORD_RE.findall(text) if w.strip("'")]
+
+
+def units(text: str) -> list[str]:
+    """What the app would speak, in order: the words from words(), plus numbers.
+
+    Punctuation and emoji are dropped (speech strips emoji).
+    """
+    out = []
+    for u in UNIT_RE.findall(text):
+        u = u.strip("'").lower()
+        if u:
+            out.append(u)
+    return out
 
 
 def is_emoji_only(text: str) -> bool:
