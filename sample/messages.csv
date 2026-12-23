@@ -1,0 +1,30 @@
+id,timestamp,is_her,kind,text,n_words,n_attachments,edited,nested_reply,spelling_fixes,raw
+m00000,2025-11-02T18:12:40,1,text,Hi Alex,2,0,0,0,,Hi Alex
+m00001,2025-11-02T18:13:05,0,text,hi Sam! how was your day?,6,0,0,0,,hi Sam! how was your day?
+m00002,2025-11-02T18:15:22,1,text,Good day 🌞,2,0,0,0,,Good day 🌞
+m00003,2025-11-09T19:01:10,1,text,I need a hug 🫂,4,0,0,0,,I need a hug 🫂
+m00004,2025-11-09T19:02:44,0,text,sending a big hug!!,4,0,0,0,,sending a big hug!!
+m00005,2025-11-16T11:30:02,1,attachment,,0,1,0,0,,
+m00006,2025-11-16T11:30:40,1,text,Look at my new shoes 👟,5,0,0,0,,Look at my new shoes 👟
+m00007,2025-12-01T20:45:13,1,text,Good night 😴🌙,2,0,0,0,,Good night 😴🌙
+m00008,2025-12-14T10:05:51,1,system,,0,0,0,0,,
+m00009,2025-12-20T16:20:09,1,text,I need a hug 🫂,4,0,0,0,,I need a hug 🫂
+m00010,2026-01-05T09:12:33,1,text,See you tomorrow,3,0,0,0,tomorow→tomorrow,See you tomorow
+m00011,2026-01-05T09:15:00,0,text,yes! see you at 10,4,0,0,0,,yes! see you at 10
+m00012,2026-02-11T19:40:28,1,text,Good night 😴🌙,2,0,0,0,,Good night 😴🌙
+m00013,2026-03-03T17:55:17,1,emoji,😂😂,0,0,0,0,,😂😂
+m00014,2026-04-18T13:10:44,1,text,I want pizza for dinner,5,0,0,0,,I want pizza for dinner
+m00015,2026-04-18T13:11:02,0,text,pizza sounds great,3,0,0,0,,pizza sounds great
+m00016,2026-05-22T15:03:19,1,text,Today we went to the park and saw ducks and a big dog and it was fun,17,0,0,0,,Today we went to the park and saw ducks and a big dog and it was fun
+m00017,2026-06-07T18:30:00,1,text,I need a hug 🫂,4,0,0,0,,I need a hug 🫂
+m00018,2026-06-07T18:31:12,0,text,coming over soon,3,0,0,0,,coming over soon
+m00019,2026-06-21T12:00:45,1,text,Good day ☀️,2,0,0,0,,Good day ☀️
+m00020,2026-07-04T20:15:30,1,text,Fireworks are too loud,4,0,1,0,,Fireworks are too loud
+m00021,2026-08-09T14:22:22,1,link,Look at this https://example.com/ducks,7,0,0,0,,Look at this https://example.com/ducks
+m00022,2026-08-15T21:09:09,1,text,Good night 💤,2,0,0,0,,Good night 💤
+m00023,2026-09-06T10:10:10,1,text,I need a hug 🫂,4,0,0,0,,I need a hug 🫂
+m00024,2026-09-06T10:11:00,0,text,hug coming your way,4,0,0,0,,hug coming your way
+m00025,2026-09-20T16:44:44,1,text,I want pizza,3,0,0,0,,I want pizza
+m00026,2026-10-11T19:07:07,1,text,Good night 😴🌙,2,0,0,0,,Good night 😴🌙
+m00027,2026-10-25T11:11:11,1,text,Can we go to the park,6,0,0,0,,Can we go to the park
+m00028,2026-11-08T15:33:33,1,text,I miss you Alex,4,0,0,0,,I miss you Alex

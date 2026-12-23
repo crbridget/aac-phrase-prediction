@@ -1,6 +1,5 @@
 raw/*
 data/*
-!data/sample/
 .venv/
 .ipynb_checkpoints/
 .DS_Store
