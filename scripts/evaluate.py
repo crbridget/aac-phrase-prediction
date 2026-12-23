@@ -6,10 +6,16 @@ the command line:
 
     phrase_bank            her phrase bank alone
     unigram                her most frequent words (sanity baseline)
-    phrase_bank+unigram:4  both on one grid, 4 of the k slots for phrases
+    ngram_aac              n-gram on the AAC corpus (Imagine train)
+    ngram_her              n-gram on her train messages
+    ngram_blend            --lam * ngram_her + (1 - --lam) * ngram_aac
+    phrase_bank+unigram:4  phrases and words on one grid, 4 of the k slots for phrases
+
+n-gram setups need data/external/imagine.csv (clean_aac_corpus.py); their
+order and blend weight come from --order and --lam and show in the name.
 
 Tune choices (like the phrase slots) on val; run test only for final scores.
-tune_phrases.py tries phrase bank settings on val.
+tune_phrases.py tries phrase bank settings on val; tune_ngram.py the n-grams.
 Primary metric, chosen before any results: ksr_all at k=10, refresh=letter.
 
 Writes:
@@ -26,11 +32,12 @@ from pathlib import Path
 
 import pandas as pd
 from aac.evaluation import evaluate
-from aac.evaluation.setups import build_setups
+from aac.evaluation.setups import BLEND_LAMBDA, NGRAM_ORDER, build_setups
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
 SPLITS = ROOT / "data" / "splits"
+AAC = ROOT / "data" / "external" / "imagine.csv"
 RESULTS = ROOT / "results"
 DEFAULT_SETUPS = ["phrase_bank", "unigram", "phrase_bank+unigram:2",
                   "phrase_bank+unigram:4", "phrase_bank+unigram:6"]
@@ -40,6 +47,14 @@ KEY = ["setup", "min_count", "half_life", "split", "k", "refresh"]
 def half_life(value):
     """Days, or 0 / none for no recency fading."""
     return None if value.lower() in ("0", "none") else float(value)
+
+
+def load_aac():
+    """AAC corpus training messages, or None if clean_aac_corpus.py hasn't run."""
+    if not AAC.exists():
+        return None
+    aac = pd.read_csv(AAC)
+    return aac[aac["split"] == "train"]
 
 
 def save(summaries, per_message, split):
@@ -70,12 +85,17 @@ def main():
     parser.add_argument("--min-count", type=int, default=MIN_COUNT, help="phrase bank: fewest uses")
     parser.add_argument("--half-life", type=half_life, default=HALF_LIFE_DAYS,
                         help="phrase bank: recency half-life in days, or none")
+    parser.add_argument("--order", type=int, default=NGRAM_ORDER, help="n-gram order")
+    parser.add_argument("--lam", type=float, default=BLEND_LAMBDA,
+                        help="ngram_blend: weight on her n-gram")
     args = parser.parse_args()
 
     train = pd.read_csv(SPLITS / "train.csv")
+    aac = load_aac()
     messages = pd.read_csv(SPLITS / f"{args.split}.csv").fillna({"text": ""}).to_dict("records")
     try:
-        setups = build_setups(args.setups, train, args.min_count, args.half_life)
+        setups = build_setups(args.setups, train, args.min_count, args.half_life,
+                              aac, args.order, args.lam)
     except ValueError as e:
         raise SystemExit(e)
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}

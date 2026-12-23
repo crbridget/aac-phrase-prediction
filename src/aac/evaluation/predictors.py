@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Protocol
 
+import numpy as np
+
 from ..text import units
 
 
@@ -111,3 +113,36 @@ class Mixed:
         take_p = p[:self.phrase_slots]
         take_w = w[:k - len(take_p)]
         return take_p + take_w + p[len(take_p):][:k - len(take_p) - len(take_w)]
+
+
+class LanguageModel:
+    """Next-word suggestions from a language model: its most likely words that
+    start with the letters typed. Works with anything that has vocab, history()
+    and distribution(), like models.ngram.KneserNey and Blend.
+    """
+
+    CACHE_SIZE = 50_000
+
+    def __init__(self, model, name: str):
+        self.model, self.name = model, name
+        self.words = np.array(model.vocab[:-1])  # every word but the end-of-message token
+        self._ranked: dict[tuple, np.ndarray] = {}
+        self._masks: dict[str, np.ndarray] = {}
+
+    def ranked(self, context: list[str]) -> np.ndarray:
+        """Word indices, most likely first, for this point in the message."""
+        h = self.model.history(context)
+        if h not in self._ranked:
+            if len(self._ranked) >= self.CACHE_SIZE:
+                self._ranked.clear()
+            p = self.model.distribution(h)[:-1]
+            self._ranked[h] = np.argsort(-p, kind="stable")
+        return self._ranked[h]
+
+    def predict(self, context, partial, k):
+        order = self.ranked(context)
+        if partial:
+            if partial not in self._masks:
+                self._masks[partial] = np.char.startswith(self.words, partial)
+            order = order[self._masks[partial][order]]
+        return [word(str(w)) for w in self.words[order[:k]]]
