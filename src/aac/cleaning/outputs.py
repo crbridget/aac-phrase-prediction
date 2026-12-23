@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .fixes import in_dictionary, load_dictionary
 from .imessage import Message
-from ..text import words
+from ..text import match_key, words
 
 
 def her_text_messages(msgs: list[Message], her: str) -> list[Message]:
@@ -37,7 +37,7 @@ def summary_lines(msgs: list[Message], her: str) -> list[str]:
     return [
         f"Her messages: {sum(kinds.values())} "
         + "(" + ", ".join(f"{k} {v}" for k, v in kinds.most_common()) + ")",
-        f"Text messages: {len(hers)}, distinct: {len(group_phrases(hers))}, "
+        f"Text messages: {len(hers)}, distinct: {len({match_key(m.text) for m in hers})}, "
         f"words: {sum(n_words)}, vocabulary: {len(vocab)}, median length: {median}",
         "Years: " + ", ".join(f"{y} {c}" for y, c in sorted(years.items())),
     ]
