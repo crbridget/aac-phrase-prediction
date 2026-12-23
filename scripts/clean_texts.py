@@ -33,12 +33,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from aac.cleaning.fixes import load_exclude, load_spelling_map
+from aac.cleaning.outputs import summary_lines, write_outputs
+from aac.cleaning.pipeline import clean
 
-from aac.cleaning.fixes import load_exclude, load_spelling_map  # noqa: E402
-from aac.cleaning.outputs import summary_lines, write_outputs  # noqa: E402
-from aac.cleaning.pipeline import clean  # noqa: E402
+ROOT = Path(__file__).resolve().parent.parent
 
 
 LOCAL_CONFIG = ROOT / "data" / "local.json"
