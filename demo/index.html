@@ -205,13 +205,16 @@ function renderSpeak() {
   $("speak").disabled = !messageText();
 }
 
+let lastMs = null;  // how long the server took for the last suggestions
+
 function renderStats() {
   const typed = typingTaps();
-  if (!typed) { $("stats").textContent = ""; return; }
+  const speed = lastMs === null ? "" : `suggestions in ${lastMs} ms`;
+  if (!typed) { $("stats").textContent = speed; return; }
   const saved = Math.max(0, Math.round(100 * (1 - taps / typed)));
   $("stats").innerHTML =
     `<strong>${taps}</strong> taps · typing every letter would take <strong>${typed}</strong>` +
-    (taps < typed ? ` · <strong>${saved}%</strong> saved` : "");
+    (taps < typed ? ` · <strong>${saved}%</strong> saved` : "") + (speed ? ` · ${speed}` : "");
 }
 
 function renderButtons(core, suggestions) {
@@ -248,7 +251,9 @@ async function refresh() {
   try {
     const r = await fetch("/api/predict?" + params, { signal: request.signal });
     const data = await r.json();
+    lastMs = data.ms;
     renderButtons(data.core, data.suggestions);
+    renderStats();
   } catch (e) {
     if (e.name !== "AbortError") {
       $("grid").innerHTML = '<div class="error">Can’t reach the demo server. Is scripts/demo.py running?</div>';

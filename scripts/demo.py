@@ -9,8 +9,13 @@ server is then reachable from the local network, so it requires a secret
 link (printed when it starts) and should only be run on a trusted home
 network, and stopped afterwards.
 
-By default the models use all her messages plus Imagine train, like the app
-would. --train-only uses her train split instead, matching the evaluation.
+The setup is the main one, phrase_bank+lm:4: her phrase bank plus the
+fine-tuned language model (setups.LM_ADAPTER, made by finetune_lm.py --her).
+--setup tries another, e.g. --setup phrase_bank+ngram_blend:4 for the n-gram.
+
+By default the phrase bank and word list use all her messages plus Imagine
+train, like the app would; --train-only uses her train split instead,
+matching the evaluation. (The adapter itself was trained on her train split.)
 
     uv run python scripts/demo.py
 """
@@ -19,6 +24,8 @@ import argparse
 import json
 import secrets
 import socket
+import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,16 +33,17 @@ from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
 from aac.evaluation.harness import CORE_WORDS
-from aac.evaluation.setups import BLEND_LAMBDA, NGRAM_ORDER, build_setups
+from aac.evaluation.setups import BLEND_LAMBDA, LM_ADAPTER, NGRAM_ORDER, build_setups
 from aac.text import units
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "demo" / "index.html"
-SETUP = "phrase_bank+ngram_blend:4"
+SETUP = "phrase_bank+lm:4"
 K = 10
 
 
 def load_her_messages(train_only: bool) -> pd.DataFrame:
+    """Her text messages: all of them, or only the train split."""
     if train_only:
         return pd.read_csv(ROOT / "data" / "splits" / "train.csv")
     m = pd.read_csv(ROOT / "data" / "processed" / "messages.csv")
@@ -44,6 +52,7 @@ def load_her_messages(train_only: bool) -> pd.DataFrame:
 
 
 def load_aac() -> pd.DataFrame:
+    """Imagine train messages, for the n-grams and the LM's word list."""
     path = ROOT / "data" / "external" / "imagine.csv"
     if not path.exists():
         raise SystemExit("Missing data/external/imagine.csv: run clean_aac_corpus.py first.")
@@ -59,6 +68,10 @@ def lan_ip() -> str:
 
 
 def make_handler(predictor, token: str | None):
+    """The request handler: serves the page and answers /api/predict.
+    With a token, every request must carry it as ?t=."""
+    lock = threading.Lock()  # the LM keeps state between calls: one prediction at a time
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             url = urlparse(self.path)
@@ -71,8 +84,11 @@ def make_handler(predictor, token: str | None):
                 q = parse_qs(url.query)
                 words = units(q.get("words", [""])[0])
                 partial = q.get("partial", [""])[0].lower()
-                suggestions = predictor.predict(words, partial, K)[:K]
+                start = time.perf_counter()
+                with lock:
+                    suggestions = predictor.predict(words, partial, K)[:K]
                 body = {
+                    "ms": round((time.perf_counter() - start) * 1000),
                     "core": list(CORE_WORDS),
                     "suggestions": [{"text": s.text, "insert": list(s.units),
                                      "phrase": len(s.units) > 1 or s.text.lower() != s.units[0]}
@@ -96,9 +112,11 @@ def make_handler(predictor, token: str | None):
 
 
 def main():
+    """Build the setup, start the server and open the page."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--train-only", action="store_true",
                         help="use her train split instead of all her messages")
+    parser.add_argument("--setup", default=SETUP, help="the setup to try (default: %(default)s)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     parser.add_argument("--lan", action="store_true",
@@ -106,7 +124,13 @@ def main():
     args = parser.parse_args()
 
     her = load_her_messages(args.train_only)
-    predictor, = build_setups([SETUP], her, aac=load_aac(), order=NGRAM_ORDER, lam=BLEND_LAMBDA)
+    adapter = ROOT / LM_ADAPTER
+    if "lm" in args.setup and not adapter.exists():
+        raise SystemExit(f"No adapter at {LM_ADAPTER}: run finetune_lm.py --her first.")
+    print("Loading the models...")
+    predictor, = build_setups([args.setup], her, aac=load_aac(), order=NGRAM_ORDER,
+                              lam=BLEND_LAMBDA, lm_adapter=str(adapter))
+    predictor.predict([], "", K)  # warm up, so the first tap isn't slow
     print(f"{predictor.name} from {len(her)} of her messages "
           f"({'train split' if args.train_only else 'all'}) and Imagine train")
 

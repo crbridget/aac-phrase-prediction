@@ -29,6 +29,9 @@ from .predictors import LanguageModel, Mixed, PhraseBank, Predictor, SubwordLM, 
 NGRAM_ORDER = 3      # tuned on val: 2, 3 and 4 score the same
 BLEND_LAMBDA = 0.9  # weight on her n-gram; tuned on val (0.2-0.9 all within 0.5 points)
 LM_MODEL = "HuggingFaceTB/SmolLM2-135M"  # the only one fast enough (bench_lm_speed.py)
+# the fine-tuned adapter the scripts use by default, relative to the repo root;
+# made by `finetune_lm.py --her` (models/ is kept out of git)
+LM_ADAPTER = "models/lora/smollm2-135m_imagine+her_r16_lr0.0002"
 MIXED_RE = re.compile(r"(\w+)\+(\w+):(\d+)")
 
 

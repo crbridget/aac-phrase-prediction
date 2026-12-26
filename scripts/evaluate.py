@@ -10,8 +10,9 @@ the command line:
     ngram_aac              n-gram on the AAC corpus (Imagine train)
     ngram_her              n-gram on her train messages
     ngram_blend            --lam * ngram_her + (1 - --lam) * ngram_aac
-    lm                     neural LM (--lm-model), ranking the n-grams' words;
-                           fine-tuned with --lm-adapter models/lora/<name>
+    lm                     neural LM (--lm-model) with a LoRA adapter (--lm-adapter,
+                           default the one from finetune_lm.py --her; none for
+                           the pretrained model), ranking the n-grams' words
     phrase_bank+unigram:4  phrases and words on one grid, 4 of the k slots for phrases
 
 n-gram and lm setups need data/external/imagine.csv (clean_aac_corpus.py); their
@@ -52,7 +53,7 @@ from pathlib import Path
 
 import pandas as pd
 from aac.evaluation import evaluate
-from aac.evaluation.setups import BLEND_LAMBDA, LM_MODEL, NGRAM_ORDER, build_setups
+from aac.evaluation.setups import BLEND_LAMBDA, LM_ADAPTER, LM_MODEL, NGRAM_ORDER, build_setups
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,8 +65,8 @@ AAC_SPLITS = {"imagine_dev": ("imagine", "dev"), "imagine_test": ("imagine", "te
               "comm2": ("comm2", "test")}
 SPLIT_NAMES = ["val", "test", *AAC_SPLITS]
 RESULTS = ROOT / "results"
-# the current best and the setups competing with it
-DEFAULT_SETUPS = ["phrase_bank+ngram_blend:4", "ngram_blend", "lm", "phrase_bank+lm:4"]
+# the main setup (fine-tuned LM) and the best n-gram setup it replaced
+DEFAULT_SETUPS = ["phrase_bank+lm:4", "phrase_bank+ngram_blend:4"]
 KEY = ["setup", "min_count", "half_life", "split", "k", "refresh"]
 
 
@@ -80,6 +81,17 @@ def load_aac():
         return None
     aac = pd.read_csv(AAC)
     return aac[aac["split"] == "train"]
+
+
+def lm_adapter_path(value: str) -> str | None:
+    """The adapter folder (relative paths are from the repo root), or None for "none"."""
+    if value.lower() == "none":
+        return None
+    path = ROOT / value
+    if not path.exists():
+        raise SystemExit(f"No adapter at {value}: run finetune_lm.py --her, "
+                         "or pass --lm-adapter none for the pretrained model.")
+    return str(path)
 
 
 def load_messages(split: str) -> list[dict]:
@@ -133,16 +145,18 @@ def main():
     parser.add_argument("--lam", type=float, default=BLEND_LAMBDA,
                         help="ngram_blend: weight on her n-gram")
     parser.add_argument("--lm-model", default=LM_MODEL, help="lm: Hugging Face model name")
-    parser.add_argument("--lm-adapter", help="lm: a LoRA adapter folder from finetune_lm.py")
+    parser.add_argument("--lm-adapter", default=LM_ADAPTER,
+                        help="lm: a LoRA adapter folder from finetune_lm.py, or none")
     args = parser.parse_args()
 
+    adapter = lm_adapter_path(args.lm_adapter) if any("lm" in s for s in args.setups) else None
     train = pd.read_csv(SPLITS / "train.csv")
     aac = load_aac()
     splits = {split: load_messages(split) for split in args.split}
     try:
         setups = build_setups(args.setups, train, args.min_count, args.half_life,
                               aac, args.order, args.lam, args.lm_model,
-                              args.lm_adapter)
+                              adapter)
     except ValueError as e:
         raise SystemExit(e)
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}
