@@ -1,4 +1,5 @@
-"""Score prediction setups by simulating her typing val or test messages.
+"""Score prediction setups by simulating typing held-out messages: hers, and
+general AAC messages.
 
 Setups are built from train only; the phrase bank is built in memory with
 --min-count and --half-life (defaults from aac/phrases.py). Name setups on
@@ -16,8 +17,23 @@ the command line:
 n-gram and lm setups need data/external/imagine.csv (clean_aac_corpus.py); their
 order and blend weight come from --order and --lam and show in the name.
 
-With no flags: the current setups on val, scored on the primary metric only.
-Tune choices (like the phrase slots) on val; run test only for final scores.
+Splits (--split, one or more):
+
+    val, test              her held-out messages (data/splits/)
+    imagine_dev            general AAC messages: Imagine dev (557)
+    imagine_test, comm2    general AAC messages for final scores only:
+                           Imagine test (566) and COMM2 (1,506)
+
+Her messages show how well a setup knows her. But they are limited by how
+hard typing is for her, so a setup can also score well by copying her
+phrasing. The AAC sets check it still suggests well-phrased messages: a good
+setup does well on both. ("seen" on an AAC set means seen in Imagine train.)
+Caveat: finetune_lm.py picks its epoch by Imagine dev loss, which slightly
+favors the lm setups on imagine_dev.
+
+With no flags: the current setups on val and imagine_dev, primary metric only.
+Tune choices (like the phrase slots) on val and imagine_dev; run test,
+imagine_test and comm2 only for final scores.
 tune_phrases.py tries phrase bank settings on val; tune_ngram.py the n-grams.
 Primary metric, chosen before any results: ksr_all at k=10, refresh=letter.
 
@@ -26,6 +42,7 @@ Writes:
                              and refresh; re-running one replaces its row
     results/per_message/     one row per message, for reading the misses.
                              Holds her messages: kept out of git.
+Prints ksr_all per setup and split side by side, then a table per split.
 """
 
 import argparse
@@ -40,7 +57,12 @@ from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
 SPLITS = ROOT / "data" / "splits"
-AAC = ROOT / "data" / "external" / "imagine.csv"
+EXTERNAL = ROOT / "data" / "external"
+AAC = EXTERNAL / "imagine.csv"
+# general AAC test sets: split name -> (corpus file, split within it)
+AAC_SPLITS = {"imagine_dev": ("imagine", "dev"), "imagine_test": ("imagine", "test"),
+              "comm2": ("comm2", "test")}
+SPLIT_NAMES = ["val", "test", *AAC_SPLITS]
 RESULTS = ROOT / "results"
 # the current best and the setups competing with it
 DEFAULT_SETUPS = ["phrase_bank+ngram_blend:4", "ngram_blend", "lm", "phrase_bank+lm:4"]
@@ -60,7 +82,21 @@ def load_aac():
     return aac[aac["split"] == "train"]
 
 
-def save(summaries, per_message, split):
+def load_messages(split: str) -> list[dict]:
+    """The messages of a split, each with id, text and seen_in_train."""
+    if split in AAC_SPLITS:
+        corpus, part = AAC_SPLITS[split]
+        path = EXTERNAL / f"{corpus}.csv"
+        if not path.exists():
+            raise SystemExit(f"No {path.relative_to(ROOT)}: run clean_aac_corpus.py first.")
+        df = pd.read_csv(path)
+        df = df[df["split"] == part]
+    else:
+        df = pd.read_csv(SPLITS / f"{split}.csv")
+    return df.fillna({"text": ""}).to_dict("records")
+
+
+def save(summaries, per_message):
     """Add the summaries to results/results.csv (replacing re-runs of the same
     settings) and write the per-message rows. Returns the results.csv path."""
     RESULTS.mkdir(exist_ok=True)
@@ -74,7 +110,7 @@ def save(summaries, per_message, split):
 
     folder = RESULTS / "per_message"
     folder.mkdir(exist_ok=True)
-    for (setup, k, refresh), rows in per_message.items():
+    for (setup, split, k, refresh), rows in per_message.items():
         safe = re.sub(r"[^\w]+", "_", setup)
         pd.DataFrame(rows).to_csv(folder / f"{safe}_{split}_k{k}_{refresh}.csv", index=False)
     # per-message files are for the last settings run, not every setting
@@ -82,9 +118,10 @@ def save(summaries, per_message, split):
 
 
 def main():
-    """Build the setups from train, simulate typing the split, save and print scores."""
+    """Build the setups from train, simulate typing each split, save and print scores."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--split", choices=["val", "test"], default="val")
+    parser.add_argument("--split", nargs="+", choices=SPLIT_NAMES, default=["val", "imagine_dev"],
+                        help="e.g. --split test imagine_test comm2 for final scores")
     parser.add_argument("--setups", nargs="+", default=DEFAULT_SETUPS)
     parser.add_argument("--k", nargs="+", type=int, default=[10], help="e.g. --k 8 10 12")
     parser.add_argument("--refresh", nargs="+", choices=["letter", "word"], default=["letter"],
@@ -101,7 +138,7 @@ def main():
 
     train = pd.read_csv(SPLITS / "train.csv")
     aac = load_aac()
-    messages = pd.read_csv(SPLITS / f"{args.split}.csv").fillna({"text": ""}).to_dict("records")
+    splits = {split: load_messages(split) for split in args.split}
     try:
         setups = build_setups(args.setups, train, args.min_count, args.half_life,
                               aac, args.order, args.lam, args.lm_model,
@@ -111,26 +148,28 @@ def main():
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}
     summaries, per_message = [], {}
     for predictor in setups:
-        for k in args.k:
-            for refresh in args.refresh:
-                summary, rows = evaluate(predictor, messages, k, refresh)
-                summaries.append({**summary, **settings, "split": args.split,
-                                  "date": date.today().isoformat()})
-                per_message[(predictor.name, k, refresh)] = rows
+        for split, messages in splits.items():
+            for k in args.k:
+                for refresh in args.refresh:
+                    summary, rows = evaluate(predictor, messages, k, refresh)
+                    summaries.append({**summary, **settings, "split": split,
+                                      "date": date.today().isoformat()})
+                    per_message[(predictor.name, split, k, refresh)] = rows
 
-    path = save(summaries, per_message, args.split)
+    path = save(summaries, per_message)
     table = pd.DataFrame(summaries)
-    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "acc_all", "median_ms"]
-    print(f"{args.split}: {table['n_messages'].iloc[0]} messages "
-          f"({table['n_seen'].iloc[0]} seen in train, {table['n_new'].iloc[0]} new)\n")
-    print(table[cols].to_string(index=False))
-
     primary = table[(table["k"] == 10) & (table["refresh"] == "letter")]
     if len(primary):
-        best = primary.loc[primary["ksr_all"].idxmax()]
-        print(f"\nprimary metric (ksr_all, k=10, refresh=letter): best is {best['setup']} at {best['ksr_all']:.1%}")
-    print(f"\nWrote {path.relative_to(ROOT)} and results/per_message/")
+        side = primary.pivot(index="setup", columns="split", values="ksr_all")[args.split]
+        print("primary metric (ksr_all, k=10, refresh=letter):\n")
+        print(side.loc[[p.name for p in setups]].map("{:.1%}".format).to_string(), "\n")
 
+    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "acc_all", "median_ms"]
+    for split, rows in table.groupby("split", sort=False):
+        print(f"{split}: {rows['n_messages'].iloc[0]} messages "
+              f"({rows['n_seen'].iloc[0]} seen in train, {rows['n_new'].iloc[0]} new)")
+        print(rows[cols].to_string(index=False), "\n")
+    print(f"Wrote {path.relative_to(ROOT)} and results/per_message/")
 
 if __name__ == "__main__":
     main()
