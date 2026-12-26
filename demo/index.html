@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AAC prediction demo</title>
+<style>
+  :root {
+    --bg: #f4f2ee;
+    --panel: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b6f76;
+    --line: #dcd8d0;
+    --core: #2f5d50;
+    --core-ink: #ffffff;
+    --word: #ffffff;
+    --phrase: #fdf1dc;
+    --phrase-line: #e6c88f;
+    --key: #ffffff;
+    --accent: #3b5bdb;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 18px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* the whole app fits one screen: the keyboard takes whatever height is left */
+  main {
+    max-width: 1400px;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0 auto;
+    padding: 12px;
+    display: grid;
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform 60ms ease, background 120ms ease;
+  }
+  button:active { transform: scale(0.97); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* message bar */
+  .bar { display: grid; gap: 12px; }
+  /* Speak sits in the middle, right under the message, bigger than anything else */
+  .actions {
+    display: grid;
+    grid-template-columns: 1fr 2.4fr 1fr;
+    gap: 12px;
+  }
+  .message {
+    cursor: pointer;   /* tapping the message also speaks it */
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    font-size: clamp(22px, 3.6vh, 28px);
+    min-height: clamp(48px, 7.5vh, 72px);
+    padding-top: 8px; padding-bottom: 8px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 0.3em;
+  }
+  .message .placeholder { color: var(--muted); font-size: 20px; }
+  .message .partial { color: var(--accent); }
+  .message .caret {
+    display: inline-block; width: 2px; height: 1.1em; background: var(--accent);
+    animation: blink 1s steps(1) infinite; vertical-align: -0.15em;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .actions button { height: clamp(56px, 9vh, 96px); font-size: clamp(18px, 2.6vh, 24px); }
+  .speak {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+    font-size: clamp(26px, 4vh, 36px) !important; font-weight: 700;
+    box-shadow: 0 4px 0 #2b44a8;
+  }
+  .speak:active { box-shadow: 0 1px 0 #2b44a8; transform: translateY(3px); }
+  .speak:disabled { background: #a9b6e8; border-color: #a9b6e8; box-shadow: none; cursor: default; }
+  .speak.speaking { background: #2b44a8; }
+
+  .stats { color: var(--muted); font-size: 14px; min-height: 1.3em; padding: 0 4px; margin: -4px 0; }
+  .stats strong { color: var(--ink); }
+
+  /* core row */
+  .core { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .core button {
+    background: var(--core); color: var(--core-ink); border-color: var(--core);
+    height: clamp(44px, 6.5vh, 64px); font-size: clamp(18px, 2.8vh, 22px); font-weight: 600;
+  }
+
+  /* prediction grid */
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .grid button {
+    height: clamp(54px, 8.5vh, 84px); padding: 6px 10px; font-size: clamp(17px, 2.6vh, 21px);
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    overflow: hidden;
+  }
+  .grid button.phrase { background: var(--phrase); border-color: var(--phrase-line); font-size: clamp(15px, 2.2vh, 18px); }
+  .grid button.empty { visibility: hidden; }
+
+  /* keyboard */
+  /* big keys that fill the width: every row is 10 key-widths wide */
+  /* rows share the space left, up to a max key height; any extra space goes above the keyboard */
+  .keys {
+    display: grid; grid-template-rows: repeat(4, minmax(0, 104px));
+    align-content: end; gap: 10px; min-height: 0;
+  }
+  .row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 10px; min-height: 0; }
+  .row button {
+    height: 100%; font-size: clamp(24px, 4.5vh, 40px); font-weight: 500;
+    background: var(--key); border-width: 2px; border-radius: 16px;
+  }
+  .row .short-start { grid-column-start: 2; }   /* centers the 7-letter bottom row */
+  .row .wide { grid-column: 1 / span 7; font-size: clamp(20px, 3.4vh, 30px); }
+  .row .mid { grid-column: span 3; }
+
+  .legend { display: flex; gap: 18px; color: var(--muted); font-size: 13px; padding: 0 4px; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px; border: 1px solid var(--line); }
+  .error { color: #b42318; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <div class="message" id="message" aria-live="polite" title="Tap to speak"></div>
+    <div class="actions">
+      <button id="undo" title="Delete last letter or word">⌫ Undo</button>
+      <button id="speak" class="speak">🔊 Speak</button>
+      <button id="clear">Clear</button>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+
+  <div class="core" id="core"></div>
+  <div class="grid" id="grid"></div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:var(--core)"></span>core words (never move)</span>
+    <span><span class="swatch" style="background:var(--phrase)"></span>her phrases</span>
+    <span><span class="swatch"></span>next words</span>
+  </div>
+
+  <div class="keys" id="keys"></div>
+</main>
+
+<script>
+// Message so far: finished words, plus the letters of the word being typed.
+let words = [];
+let partial = "";
+let taps = 0;
+let request = null;
+const TOKEN = new URLSearchParams(location.search).get("t") || "";  // secret link when shared over Wi-Fi
+
+const $ = (id) => document.getElementById(id);
+
+function messageText() {
+  return [...words, partial].filter(Boolean).join(" ");
+}
+
+// Taps to type the message letter by letter: letters plus spaces between words.
+function typingTaps() {
+  const all = [...words, partial].filter(Boolean);
+  return all.length ? all.join(" ").length : 0;
+}
+
+function display(w) { return w === "i" ? "I" : w.replace(/^i'/, "I'"); }
+
+function renderMessage() {
+  const el = $("message");
+  el.innerHTML = "";
+  if (!words.length && !partial) {
+    el.innerHTML = '<span class="placeholder">Tap a word or start typing…</span><span class="caret"></span>';
+    return;
+  }
+  words.forEach((w) => {
+    const s = document.createElement("span");
+    s.textContent = display(w);
+    el.appendChild(s);
+  });
+  const p = document.createElement("span");
+  p.className = "partial";
+  p.textContent = partial;
+  el.appendChild(p);
+  const c = document.createElement("span");
+  c.className = "caret";
+  p.appendChild(c);
+}
+
+function renderSpeak() {
+  $("speak").disabled = !messageText();
+}
+
+function renderStats() {
+  const typed = typingTaps();
+  if (!typed) { $("stats").textContent = ""; return; }
+  const saved = Math.max(0, Math.round(100 * (1 - taps / typed)));
+  $("stats").innerHTML =
+    `<strong>${taps}</strong> taps · typing every letter would take <strong>${typed}</strong>` +
+    (taps < typed ? ` · <strong>${saved}%</strong> saved` : "");
+}
+
+function renderButtons(core, suggestions) {
+  const coreEl = $("core");
+  coreEl.innerHTML = "";
+  core.forEach((w) => {
+    const b = document.createElement("button");
+    b.textContent = w;
+    b.onclick = () => pick([w]);
+    coreEl.appendChild(b);
+  });
+
+  const grid = $("grid");
+  grid.innerHTML = "";
+  for (let i = 0; i < 10; i++) {
+    const s = suggestions[i];
+    const b = document.createElement("button");
+    if (!s) { b.className = "empty"; grid.appendChild(b); continue; }
+    b.textContent = s.phrase ? s.text : display(s.text);
+    if (s.phrase) b.className = "phrase";
+    b.title = s.phrase ? "adds: " + s.insert.join(" ") : "";
+    b.onclick = () => pick(s.insert);
+    grid.appendChild(b);
+  }
+}
+
+async function refresh() {
+  renderMessage();
+  renderStats();
+  renderSpeak();
+  if (request) request.abort();
+  request = new AbortController();
+  const params = new URLSearchParams({ words: words.join(" "), partial, t: TOKEN });
+  try {
+    const r = await fetch("/api/predict?" + params, { signal: request.signal });
+    const data = await r.json();
+    renderButtons(data.core, data.suggestions);
+  } catch (e) {
+    if (e.name !== "AbortError") {
+      $("grid").innerHTML = '<div class="error">Can’t reach the demo server. Is scripts/demo.py running?</div>';
+    }
+  }
+}
+
+// --- actions; each one is a tap ---
+function pick(insert) {           // a suggestion or core word: replaces the letters typed, adds a space
+  words.push(...insert);
+  partial = "";
+  taps++;
+  refresh();
+}
+function typeLetter(ch) {
+  partial += ch;
+  taps++;
+  refresh();
+}
+function space() {
+  if (!partial) return;
+  words.push(partial);
+  partial = "";
+  taps++;
+  refresh();
+}
+function undo() {
+  if (partial) partial = partial.slice(0, -1);
+  else if (words.length) partial = words.pop().slice(0, -1);
+  else return;
+  taps++;
+  refresh();
+}
+function clearAll() {
+  words = []; partial = ""; taps = 0;
+  refresh();
+}
+function speak() {
+  const text = messageText();
+  if (!text || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const btn = $("speak");
+  u.onstart = () => btn.classList.add("speaking");
+  u.onend = u.onerror = () => btn.classList.remove("speaking");
+  speechSynthesis.speak(u);
+}
+
+// --- keyboard ---
+const ROWS = ["qwertyuiop", "asdfghjkl'", "zxcvbnm"];
+function buildKeys() {
+  const keys = $("keys");
+  ROWS.forEach((letters) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    [...letters].forEach((ch, i) => {
+      const b = document.createElement("button");
+      b.textContent = ch;
+      if (i === 0 && letters.length === 7) b.className = "short-start";
+      b.onclick = () => typeLetter(ch);
+      row.appendChild(b);
+    });
+    keys.appendChild(row);
+  });
+  const bottom = document.createElement("div");
+  bottom.className = "row";
+  const sp = document.createElement("button");
+  sp.className = "wide";
+  sp.textContent = "space";
+  sp.onclick = space;
+  const bs = document.createElement("button");
+  bs.className = "mid";
+  bs.textContent = "⌫";
+  bs.onclick = undo;
+  bottom.append(sp, bs);
+  keys.appendChild(bottom);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^[a-z']$/i.test(e.key)) { typeLetter(e.key.toLowerCase()); e.preventDefault(); }
+  else if (e.key === " ") { space(); e.preventDefault(); }
+  else if (e.key === "Backspace") { undo(); e.preventDefault(); }
+  else if (e.key === "Enter") { speak(); e.preventDefault(); }
+  else if (e.key === "Escape") { clearAll(); }
+});
+
+$("undo").onclick = undo;
+$("clear").onclick = clearAll;
+$("speak").onclick = speak;
+$("message").onclick = speak;
+buildKeys();
+refresh();
+</script>
+</body>
+</html>
