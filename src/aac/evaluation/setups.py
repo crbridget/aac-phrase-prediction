@@ -5,11 +5,12 @@
     ngram_aac              Kneser-Ney n-gram on the AAC corpus (Imagine train)
     ngram_her              Kneser-Ney n-gram on her train messages
     ngram_blend            lam * ngram_her + (1 - lam) * ngram_aac
+    lm                     a pretrained neural LM (LM_MODEL), not fine-tuned
     phrase_bank+ngram_blend:4   phrases and words on one grid, 4 of the k slots for phrases
 
 The n-grams share one vocabulary (her train words plus the AAC corpus's), so
-they can be blended. Their names in results carry the settings, e.g.
-ngram3_blend0.3.
+they can be blended; the lm setup ranks the same words. Names in results
+carry the settings, e.g. ngram3_blend0.3 or lm_smollm2-135m.
 """
 
 from __future__ import annotations
@@ -21,16 +22,22 @@ import pandas as pd
 from ..models.ngram import Blend, KneserNey
 from ..phrases import HALF_LIFE_DAYS, MIN_COUNT, build_phrase_bank
 from ..text import units
-from .predictors import LanguageModel, Mixed, PhraseBank, Predictor, Unigram
+from .predictors import LanguageModel, Mixed, PhraseBank, Predictor, SubwordLM, Unigram
 
 NGRAM_ORDER = 3      # tuned on val: 2, 3 and 4 score the same
 BLEND_LAMBDA = 0.9  # weight on her n-gram; tuned on val (0.2-0.9 all within 0.5 points)
+LM_MODEL = "HuggingFaceTB/SmolLM2-135M"  # the only one fast enough (bench_lm_speed.py)
 MIXED_RE = re.compile(r"(\w+)\+(\w+):(\d+)")
+
+
+def shared_vocab(her_texts, aac_texts) -> list[str]:
+    """Every word in her train messages and the AAC corpus: what any setup can suggest."""
+    return sorted({u for t in list(her_texts) + list(aac_texts) for u in units(t)})
 
 
 def ngram_models(her_texts, aac_texts, order: int):
     """Her n-gram and the AAC n-gram over one shared vocabulary."""
-    vocab = {u for t in list(her_texts) + list(aac_texts) for u in units(t)}
+    vocab = shared_vocab(her_texts, aac_texts)
     return KneserNey(her_texts, order, vocab), KneserNey(aac_texts, order, vocab)
 
 
@@ -45,9 +52,10 @@ def word_predictor(name: str, models, order: int, lam: float) -> Predictor:
 
 def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COUNT,
                  half_life_days: float | None = HALF_LIFE_DAYS, aac: pd.DataFrame | None = None,
-                 order: int = NGRAM_ORDER, lam: float = BLEND_LAMBDA) -> list[Predictor]:
+                 order: int = NGRAM_ORDER, lam: float = BLEND_LAMBDA,
+                 lm_model: str = LM_MODEL) -> list[Predictor]:
     """train: her train split. aac: the AAC training messages (a text column),
-    needed only for the ngram setups."""
+    needed only for the ngram and lm setups."""
     parts = [p for n in names for p in (MIXED_RE.fullmatch(n).groups()[:2]
                                         if MIXED_RE.fullmatch(n) else [n])]
     base: dict[str, Predictor] = {}
@@ -63,6 +71,13 @@ def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COU
         models = ngram_models(train["text"].fillna(""), aac["text"].fillna(""), order)
         for n in set(ngram_names):
             base[n] = word_predictor(n, models, order, lam)
+    if "lm" in parts:
+        if aac is None:
+            raise ValueError("the lm setup needs the AAC corpus for its word list: run clean_aac_corpus.py")
+        from ..models.lm import WordScorer  # imports torch: only when needed
+        vocab = shared_vocab(train["text"].fillna(""), aac["text"].fillna(""))
+        short = lm_model.split("/")[-1].lower()
+        base["lm"] = SubwordLM(WordScorer(lm_model, vocab), f"lm_{short}")
 
     out = []
     for name in names:
@@ -73,5 +88,5 @@ def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COU
             out.append(base[name])
         else:
             raise ValueError(f"Unknown setup {name!r}. Known: phrase_bank, unigram, "
-                             "ngram_aac, ngram_her, ngram_blend, or a+b:N")
+                             "ngram_aac, ngram_her, ngram_blend, lm, or a+b:N")
     return out

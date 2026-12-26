@@ -9,11 +9,13 @@ the command line:
     ngram_aac              n-gram on the AAC corpus (Imagine train)
     ngram_her              n-gram on her train messages
     ngram_blend            --lam * ngram_her + (1 - --lam) * ngram_aac
+    lm                     pretrained neural LM (--lm-model), ranking the n-grams' words
     phrase_bank+unigram:4  phrases and words on one grid, 4 of the k slots for phrases
 
-n-gram setups need data/external/imagine.csv (clean_aac_corpus.py); their
+n-gram and lm setups need data/external/imagine.csv (clean_aac_corpus.py); their
 order and blend weight come from --order and --lam and show in the name.
 
+With no flags: the current setups on val, scored on the primary metric only.
 Tune choices (like the phrase slots) on val; run test only for final scores.
 tune_phrases.py tries phrase bank settings on val; tune_ngram.py the n-grams.
 Primary metric, chosen before any results: ksr_all at k=10, refresh=letter.
@@ -32,15 +34,15 @@ from pathlib import Path
 
 import pandas as pd
 from aac.evaluation import evaluate
-from aac.evaluation.setups import BLEND_LAMBDA, NGRAM_ORDER, build_setups
+from aac.evaluation.setups import BLEND_LAMBDA, LM_MODEL, NGRAM_ORDER, build_setups
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
 SPLITS = ROOT / "data" / "splits"
 AAC = ROOT / "data" / "external" / "imagine.csv"
 RESULTS = ROOT / "results"
-DEFAULT_SETUPS = ["phrase_bank", "unigram", "phrase_bank+unigram:2",
-                  "phrase_bank+unigram:4", "phrase_bank+unigram:6"]
+# the current best and the setups competing with it
+DEFAULT_SETUPS = ["phrase_bank+ngram_blend:4", "ngram_blend", "lm", "phrase_bank+lm:4"]
 KEY = ["setup", "min_count", "half_life", "split", "k", "refresh"]
 
 
@@ -80,14 +82,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--split", choices=["val", "test"], default="val")
     parser.add_argument("--setups", nargs="+", default=DEFAULT_SETUPS)
-    parser.add_argument("--k", nargs="+", type=int, default=[8, 10, 12])
-    parser.add_argument("--refresh", nargs="+", choices=["letter", "word"], default=["letter", "word"])
+    parser.add_argument("--k", nargs="+", type=int, default=[10], help="e.g. --k 8 10 12")
+    parser.add_argument("--refresh", nargs="+", choices=["letter", "word"], default=["letter"],
+                        help="e.g. --refresh letter word")
     parser.add_argument("--min-count", type=int, default=MIN_COUNT, help="phrase bank: fewest uses")
     parser.add_argument("--half-life", type=half_life, default=HALF_LIFE_DAYS,
                         help="phrase bank: recency half-life in days, or none")
     parser.add_argument("--order", type=int, default=NGRAM_ORDER, help="n-gram order")
     parser.add_argument("--lam", type=float, default=BLEND_LAMBDA,
                         help="ngram_blend: weight on her n-gram")
+    parser.add_argument("--lm-model", default=LM_MODEL, help="lm: Hugging Face model name")
     args = parser.parse_args()
 
     train = pd.read_csv(SPLITS / "train.csv")
@@ -95,7 +99,7 @@ def main():
     messages = pd.read_csv(SPLITS / f"{args.split}.csv").fillna({"text": ""}).to_dict("records")
     try:
         setups = build_setups(args.setups, train, args.min_count, args.half_life,
-                              aac, args.order, args.lam)
+                              aac, args.order, args.lam, args.lm_model)
     except ValueError as e:
         raise SystemExit(e)
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}

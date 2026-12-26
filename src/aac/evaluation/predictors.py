@@ -146,3 +146,14 @@ class LanguageModel:
                 self._masks[partial] = np.char.startswith(self.words, partial)
             order = order[self._masks[partial][order]]
         return [word(str(w)) for w in self.words[order[:k]]]
+
+
+class SubwordLM:
+    """Next-word suggestions from a neural language model (models.lm.WordScorer):
+    its most likely candidate words that start with the letters typed."""
+
+    def __init__(self, scorer, name: str):
+        self.scorer, self.name = scorer, name
+
+    def predict(self, context, partial, k):
+        return [word(w) for w in self.scorer.top(context, partial, k)]
