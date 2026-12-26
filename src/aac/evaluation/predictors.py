@@ -35,10 +35,13 @@ class Suggestion:
 class Predictor(Protocol):
     name: str
 
-    def predict(self, context: list[str], partial: str, k: int) -> list[Suggestion]: ...
+    def predict(self, context: list[str], partial: str, k: int) -> list[Suggestion]:
+        """Up to k suggestions, best first, for this point in the message."""
+        ...
 
 
 def word(u: str) -> Suggestion:
+    """A one-word suggestion."""
     return Suggestion(u, (u,))
 
 
@@ -59,10 +62,13 @@ class PhraseBank:
 
     @classmethod
     def from_csv(cls, path: Path) -> "PhraseBank":
+        """Load a phrase bank CSV written by build_phrases.py."""
         with path.open(newline="", encoding="utf-8") as f:
             return cls(list(csv.DictReader(f)))
 
     def predict(self, context, partial, k):
+        """Phrases whose first words match the context and whose next word starts
+        with partial; picking one inserts the rest of the phrase."""
         n, ctx = len(context), tuple(context)
         out = []
         for text, u in self.phrases:
@@ -82,10 +88,12 @@ class Unigram:
     name = "unigram"
 
     def __init__(self, texts: Iterable[str]):
+        """texts: her training messages."""
         counts = Counter(u for t in texts for u in units(t))
         self.ranked = [u for u, _ in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
     def predict(self, context, partial, k):
+        """Her k most frequent words starting with partial."""
         out = []
         for u in self.ranked:
             if u.startswith(partial):
@@ -103,10 +111,12 @@ class Mixed:
     """
 
     def __init__(self, phrases: Predictor, words: Predictor, phrase_slots: int):
+        """Named like phrase_bank+ngram3_blend0.9:4 in results."""
         self.phrases, self.words, self.phrase_slots = phrases, words, phrase_slots
         self.name = f"{phrases.name}+{words.name}:{phrase_slots}"
 
     def predict(self, context, partial, k):
+        """Phrases first (up to phrase_slots), then words not already shown."""
         p = self.phrases.predict(context, partial, k)
         seen = {s.units for s in p}
         w = [s for s in self.words.predict(context, partial, k) if s.units not in seen]
@@ -124,6 +134,7 @@ class LanguageModel:
     CACHE_SIZE = 50_000
 
     def __init__(self, model, name: str):
+        """model: e.g. a KneserNey or Blend. name: how it shows in results."""
         self.model, self.name = model, name
         self.words = np.array(model.vocab[:-1])  # every word but the end-of-message token
         self._ranked: dict[tuple, np.ndarray] = {}
@@ -140,6 +151,7 @@ class LanguageModel:
         return self._ranked[h]
 
     def predict(self, context, partial, k):
+        """The k most likely words starting with partial."""
         order = self.ranked(context)
         if partial:
             if partial not in self._masks:
@@ -153,7 +165,9 @@ class SubwordLM:
     its most likely candidate words that start with the letters typed."""
 
     def __init__(self, scorer, name: str):
+        """scorer: a WordScorer. name: how it shows in results."""
         self.scorer, self.name = scorer, name
 
     def predict(self, context, partial, k):
+        """The k most likely words starting with partial."""
         return [word(w) for w in self.scorer.top(context, partial, k)]

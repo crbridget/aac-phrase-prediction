@@ -18,6 +18,9 @@ word. That's usually a few words, not hundreds. The context pass is cached,
 so typing letters of the same word only filters and occasionally scores a few
 more words.
 
+A LoRA adapter from scripts/finetune_lm.py can be passed as `adapter`; it is
+merged into the model's weights, so a fine-tuned model is exactly as fast.
+
 Approximation: a word's score doesn't check that the word ends there ("piz" +
 "za" also starts "pizzas"); fine for ranking a fixed list of whole words.
 """
@@ -35,18 +38,40 @@ BATCH = 256  # multi-piece words scored per forward pass; bounds memory (batch x
 
 
 def best_device() -> str:
+    """The Mac's GPU (mps) if there is one, else the CPU."""
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
+def start_id(tok) -> int:
+    """The token every message starts after."""
+    return tok.bos_token_id if tok.bos_token_id is not None else tok.eos_token_id
+
+
+def context_ids(tok, context: list[str]) -> list[int]:
+    """Token ids for a message so far, as the scorer sees it: the start token,
+    then the units joined by spaces. Fine-tuning uses the same format."""
+    return [start_id(tok)] + (tok(" ".join(context), add_special_tokens=False).input_ids
+                              if context else [])
+
+
 class WordScorer:
+    """Ranks a fixed list of candidate words by how likely each is to come next.
+
+    model_name  a Hugging Face causal LM, e.g. HuggingFaceTB/SmolLM2-135M
+    words       the candidate words (lowercase units); only these are ever suggested
+    adapter     optional LoRA adapter folder from finetune_lm.py, merged in
+    """
+
     def __init__(self, model_name: str, words: list[str], device: str | None = None,
-                 dtype: torch.dtype = torch.float32):
+                 dtype: torch.dtype = torch.float32, adapter: str | None = None):
         self.device = device or best_device()
         self.tok = AutoTokenizer.from_pretrained(model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype).to(self.device).eval()
+        model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype)
+        if adapter:
+            from peft import PeftModel
+            model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
+        self.model = model.to(self.device).eval()
         self.words = list(words)
-        start = self.tok.bos_token_id if self.tok.bos_token_id is not None else self.tok.eos_token_id
-        self.start_id = start
         # pieces for each word mid-message (" pizza") and at the start of a message ("pizza")
         self.pieces = {
             "mid": [self.tok(" " + w, add_special_tokens=False).input_ids for w in self.words],
@@ -70,12 +95,15 @@ class WordScorer:
         return first, multi
 
     def n_multi_piece(self, where: str = "mid") -> int:
+        """How many candidate words take more than one piece (the slow ones to score)."""
         return sum(len(idx) for idx, _ in self.groups[where][1].values())
 
     def _context_pass(self, context: list[str]):
+        """Run the model over the message so far. Returns whether the next word is
+        at the start of the message or mid-message, and the model output (its
+        next-piece logits and key-value cache)."""
         where = "mid" if context else "start"
-        ids = [self.start_id] + (self.tok(" ".join(context), add_special_tokens=False).input_ids
-                                 if context else [])
+        ids = context_ids(self.tok, context)
         return where, self.model(torch.tensor([ids], device=self.device), use_cache=True)
 
     def _score_rest(self, cache, pieces: torch.Tensor) -> torch.Tensor:
@@ -88,7 +116,11 @@ class WordScorer:
 
     @torch.no_grad()
     def top(self, context: list[str], partial: str, k: int) -> list[str]:
-        """The k most likely words that start with `partial`, best first."""
+        """The k most likely words that start with `partial`, best first.
+
+        Same answer as ranking scores(), but only scores the multi-piece words
+        that could make the top k. Reuses work while the context stays the same.
+        """
         if self._state is None or self._state[0] != tuple(context):
             where, out = self._context_pass(context)
             first, _ = self.groups[where]
@@ -120,7 +152,11 @@ class WordScorer:
 
     @torch.no_grad()
     def scores(self, context: list[str], first_piece_only: bool = False) -> torch.Tensor:
-        """log P(word | context) for every word, in self.words order."""
+        """log P(word | context) for every word, in self.words order.
+
+        first_piece_only scores each word by its first piece alone (an upper
+        bound, used to time the cheap part).
+        """
         where, out = self._context_pass(context)
         first, multi = self.groups[where]
         scores = torch.log_softmax(out.logits[0, -1].float(), -1)[first]

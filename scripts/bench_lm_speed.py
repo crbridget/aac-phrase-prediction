@@ -33,10 +33,12 @@ BUDGET_MS = 150
 
 
 def p95(xs):
+    """95th percentile: the slow case, beaten by only 1 in 20."""
     return sorted(xs)[int(0.95 * (len(xs) - 1))]
 
 
 def candidate_words() -> list[str]:
+    """The words the harness ranks: her train messages plus Imagine train."""
     her = pd.read_csv(ROOT / "data" / "splits" / "train.csv")["text"].fillna("")
     aac = pd.read_csv(ROOT / "data" / "external" / "imagine.csv")
     aac = aac[aac["split"] == "train"]["text"].fillna("")
@@ -44,6 +46,7 @@ def candidate_words() -> list[str]:
 
 
 def time_ms(fn, runs: int) -> list[float]:
+    """Milliseconds for each of `runs` calls to fn."""
     out = []
     for _ in range(runs):
         t0 = time.perf_counter()
@@ -55,6 +58,7 @@ def time_ms(fn, runs: int) -> list[float]:
 
 
 def main():
+    """Time each model on each device and print one table."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--models", nargs="+", default=MODELS)
     parser.add_argument("--devices", nargs="+", default=["mps", "cpu"])

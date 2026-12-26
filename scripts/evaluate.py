@@ -9,7 +9,8 @@ the command line:
     ngram_aac              n-gram on the AAC corpus (Imagine train)
     ngram_her              n-gram on her train messages
     ngram_blend            --lam * ngram_her + (1 - --lam) * ngram_aac
-    lm                     pretrained neural LM (--lm-model), ranking the n-grams' words
+    lm                     neural LM (--lm-model), ranking the n-grams' words;
+                           fine-tuned with --lm-adapter models/lora/<name>
     phrase_bank+unigram:4  phrases and words on one grid, 4 of the k slots for phrases
 
 n-gram and lm setups need data/external/imagine.csv (clean_aac_corpus.py); their
@@ -60,6 +61,8 @@ def load_aac():
 
 
 def save(summaries, per_message, split):
+    """Add the summaries to results/results.csv (replacing re-runs of the same
+    settings) and write the per-message rows. Returns the results.csv path."""
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / "results.csv"
     new = pd.DataFrame(summaries)
@@ -79,6 +82,7 @@ def save(summaries, per_message, split):
 
 
 def main():
+    """Build the setups from train, simulate typing the split, save and print scores."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--split", choices=["val", "test"], default="val")
     parser.add_argument("--setups", nargs="+", default=DEFAULT_SETUPS)
@@ -92,6 +96,7 @@ def main():
     parser.add_argument("--lam", type=float, default=BLEND_LAMBDA,
                         help="ngram_blend: weight on her n-gram")
     parser.add_argument("--lm-model", default=LM_MODEL, help="lm: Hugging Face model name")
+    parser.add_argument("--lm-adapter", help="lm: a LoRA adapter folder from finetune_lm.py")
     args = parser.parse_args()
 
     train = pd.read_csv(SPLITS / "train.csv")
@@ -99,7 +104,8 @@ def main():
     messages = pd.read_csv(SPLITS / f"{args.split}.csv").fillna({"text": ""}).to_dict("records")
     try:
         setups = build_setups(args.setups, train, args.min_count, args.half_life,
-                              aac, args.order, args.lam, args.lm_model)
+                              aac, args.order, args.lam, args.lm_model,
+                              args.lm_adapter)
     except ValueError as e:
         raise SystemExit(e)
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}

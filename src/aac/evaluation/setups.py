@@ -5,17 +5,19 @@
     ngram_aac              Kneser-Ney n-gram on the AAC corpus (Imagine train)
     ngram_her              Kneser-Ney n-gram on her train messages
     ngram_blend            lam * ngram_her + (1 - lam) * ngram_aac
-    lm                     a pretrained neural LM (LM_MODEL), not fine-tuned
+    lm                     a neural LM (LM_MODEL), or with lm_adapter, a fine-tuned one
     phrase_bank+ngram_blend:4   phrases and words on one grid, 4 of the k slots for phrases
 
 The n-grams share one vocabulary (her train words plus the AAC corpus's), so
 they can be blended; the lm setup ranks the same words. Names in results
-carry the settings, e.g. ngram3_blend0.3 or lm_smollm2-135m.
+carry the settings, e.g. ngram3_blend0.3, lm_smollm2-135m, or lm_<adapter folder>.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 import pandas as pd
 
@@ -42,6 +44,7 @@ def ngram_models(her_texts, aac_texts, order: int):
 
 
 def word_predictor(name: str, models, order: int, lam: float) -> Predictor:
+    """The ngram_her, ngram_aac or ngram_blend predictor from (her, aac) models."""
     her, aac = models
     if name == "ngram_her":
         return LanguageModel(her, f"ngram{order}_her")
@@ -53,7 +56,7 @@ def word_predictor(name: str, models, order: int, lam: float) -> Predictor:
 def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COUNT,
                  half_life_days: float | None = HALF_LIFE_DAYS, aac: pd.DataFrame | None = None,
                  order: int = NGRAM_ORDER, lam: float = BLEND_LAMBDA,
-                 lm_model: str = LM_MODEL) -> list[Predictor]:
+                 lm_model: str = LM_MODEL, lm_adapter: str | None = None) -> list[Predictor]:
     """train: her train split. aac: the AAC training messages (a text column),
     needed only for the ngram and lm setups."""
     parts = [p for n in names for p in (MIXED_RE.fullmatch(n).groups()[:2]
@@ -76,8 +79,12 @@ def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COU
             raise ValueError("the lm setup needs the AAC corpus for its word list: run clean_aac_corpus.py")
         from ..models.lm import WordScorer  # imports torch: only when needed
         vocab = shared_vocab(train["text"].fillna(""), aac["text"].fillna(""))
-        short = lm_model.split("/")[-1].lower()
-        base["lm"] = SubwordLM(WordScorer(lm_model, vocab), f"lm_{short}")
+        if lm_adapter:  # fine-tuned: the adapter knows its base model
+            lm_model = json.loads((Path(lm_adapter) / "adapter_config.json").read_text())["base_model_name_or_path"]
+            name = f"lm_{Path(lm_adapter).name}"
+        else:
+            name = f"lm_{lm_model.split('/')[-1].lower()}"
+        base["lm"] = SubwordLM(WordScorer(lm_model, vocab, adapter=lm_adapter), name)
 
     out = []
     for name in names:

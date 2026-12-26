@@ -6,3 +6,4 @@ data/*
 __pycache__/
 *.pyc
 results/per_message/
+/models/

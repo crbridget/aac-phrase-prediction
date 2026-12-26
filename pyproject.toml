@@ -18,6 +18,7 @@ dependencies = [
     "onnxruntime>=1.23.2",
     "optimum>=2.3.1",
     "pandas>=2.3.3",
+    "peft>=0.21.3",
     "pytest>=9.2.0",
     "torch>=2.14.1",
     "transformers>=5.20.2",
