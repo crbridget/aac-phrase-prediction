@@ -20,6 +20,22 @@ Keystroke savings rate (KSR) = 1 - taps / taps typing every letter,
 summed over messages. Top-k accuracy: at each word, with the true words
 before it, is that word the start of one of the k suggestions? The
 core row is not part of top-k accuracy.
+
+Time saved (secondary, added 2026-12-28): KSR treats reading the
+suggestions as free, but studies of word prediction with motor-impaired
+users (Koester & Levine 1994, 1996) found the time spent reading them
+can cancel the taps saved. So each time the suggestions change she is
+charged a look at them:
+
+    seconds   = taps * TAP_SECONDS + looks * (LOOK_SECONDS + shown * ITEM_SECONDS)
+    time saved = 1 - seconds / (taps typing every letter * TAP_SECONDS)
+
+With refresh="letter" the list changes before every tap, so there's a look
+before every tap; with refresh="word", one per word. The core row never
+changes, so it costs no looks. The timings are placeholders from the
+literature (about 150 ms per extra suggestion) until the pilot measures
+hers; what matters is the ratio of looking to tapping, so they can be
+changed in one place.
 """
 
 from __future__ import annotations
@@ -33,6 +49,10 @@ from .predictors import Predictor, Suggestion, word
 
 CORE_WORDS = ("yes", "no", "want", "help", "stop")
 CORE = [word(w) for w in CORE_WORDS]
+
+TAP_SECONDS = 1.5    # one tap for her; placeholder until the pilot measures it
+LOOK_SECONDS = 0.5   # to look at the suggestion area at all
+ITEM_SECONDS = 0.15  # per suggestion shown, to read it
 
 
 def typing_taps(us: list[str]) -> int:
@@ -48,6 +68,8 @@ class MessageResult:
     phrase_picks: int = 0  # picks that inserted more than one unit
     word_hits: int = 0
     word_positions: int = 0
+    looks: int = 0       # times the suggestions changed and she read them
+    look_items: int = 0  # suggestions shown, summed over those looks
     ms: list[float] = field(default_factory=list)
 
 
@@ -67,6 +89,9 @@ def simulate(us: list[str], predictor: Predictor, k: int, refresh: str = "letter
         tok = us[i]
         if refresh == "letter" or typed == 0:
             shown = timed_predict(predictor, us[:i], tok[:typed], k, r.ms)
+            if shown:
+                r.looks += 1
+                r.look_items += len(shown)
 
         # the matching suggestion that inserts the most
         best = None
@@ -93,6 +118,17 @@ def simulate(us: list[str], predictor: Predictor, k: int, refresh: str = "letter
             i, typed = i + 1, 0
             r.taps += 1 if i < n else 0
     return r
+
+
+def seconds(r: MessageResult) -> float:
+    """Estimated time for the message with suggestions (see the module docstring)."""
+    return r.taps * TAP_SECONDS + r.looks * LOOK_SECONDS + r.look_items * ITEM_SECONDS
+
+
+def time_saved(rs: list[MessageResult]) -> float | None:
+    """1 - time with suggestions / time typing every letter, summed over messages."""
+    base = sum(r.baseline for r in rs) * TAP_SECONDS
+    return round(1 - sum(seconds(r) for r in rs) / base, 4) if base else None
 
 
 def word_accuracy(us: list[str], predictor: Predictor, k: int, r: MessageResult) -> None:
@@ -131,6 +167,8 @@ def evaluate(predictor: Predictor, messages: list[dict], k: int, refresh: str):
             "taps": r.taps, "baseline_taps": r.baseline,
             "ksr": round(1 - r.taps / r.baseline, 4),
             "picks": r.picks, "phrase_picks": r.phrase_picks,
+            "looks": r.looks, "seconds": round(seconds(r), 2),
+            "baseline_seconds": r.baseline * TAP_SECONDS,
             "word_hits": r.word_hits, "word_positions": r.word_positions,
         })
 
@@ -142,6 +180,8 @@ def evaluate(predictor: Predictor, messages: list[dict], k: int, refresh: str):
         "setup": predictor.name, "k": k, "refresh": refresh,
         "n_messages": len(every), "n_seen": len(seen), "n_new": len(new),
         "ksr_all": ksr(every), "ksr_seen": ksr(seen), "ksr_new": ksr(new),
+        "time_saved_all": time_saved(every), "time_saved_seen": time_saved(seen),
+        "time_saved_new": time_saved(new),
         "acc_all": accuracy(every), "acc_seen": accuracy(seen), "acc_new": accuracy(new),
         "taps": sum(r.taps for r in every), "baseline_taps": sum(r.baseline for r in every),
         "phrase_picks": sum(r.phrase_picks for r in every),

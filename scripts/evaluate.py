@@ -34,7 +34,10 @@ setup does well on both. ("seen" on an AAC set means seen in Imagine train.)
 Caveat: finetune_lm.py picks its epoch by Imagine dev loss, which slightly
 favors the lm setups on imagine_dev.
 
-With no flags: the current setups on val and imagine_dev, primary metric only.
+Also reported: k=5 (what most papers use) and time saved, which charges
+for reading the suggestions (evaluation/harness.py). Both are secondary.
+
+With no flags: the current setups on val and imagine_dev, at k=10 and 5.
 Tune choices (like the phrase slots) on val and imagine_dev; run test,
 imagine_test and comm2 only for final scores.
 tune_phrases.py tries phrase bank settings on val; tune_ngram.py the n-grams.
@@ -138,7 +141,7 @@ def main():
     parser.add_argument("--split", nargs="+", choices=SPLIT_NAMES, default=["val", "imagine_dev"],
                         help="e.g. --split test imagine_test comm2 for final scores")
     parser.add_argument("--setups", nargs="+", default=DEFAULT_SETUPS)
-    parser.add_argument("--k", nargs="+", type=int, default=[10], help="e.g. --k 8 10 12")
+    parser.add_argument("--k", nargs="+", type=int, default=[10, 5], help="e.g. --k 5 8 10 12")
     parser.add_argument("--refresh", nargs="+", choices=["letter", "word"], default=["letter"],
                         help="e.g. --refresh letter word")
     parser.add_argument("--min-count", type=int, default=MIN_COUNT, help="phrase bank: fewest uses")
@@ -177,13 +180,22 @@ def main():
 
     path = save(summaries, per_message)
     table = pd.DataFrame(summaries)
+    order = [p.name for p in setups]
     primary = table[(table["k"] == 10) & (table["refresh"] == "letter")]
     if len(primary):
         side = primary.pivot(index="setup", columns="split", values="ksr_all")[args.split]
         print("primary metric (ksr_all, k=10, refresh=letter):\n")
-        print(side.loc[[p.name for p in setups]].map("{:.1%}".format).to_string(), "\n")
+        print(side.loc[order].map("{:.1%}".format).to_string(), "\n")
+    letter = table[table["refresh"] == "letter"]
+    if len(letter):
+        side = letter.pivot_table(index="setup", columns=["split", "k"],
+                                  values=["ksr_all", "time_saved_all"])
+        side = side.rename(columns={"ksr_all": "ksr", "time_saved_all": "time saved"})
+        print("secondary (refresh=letter): ksr and time saved, by split and k\n")
+        print(side.loc[order].map("{:.1%}".format).to_string(), "\n")
 
-    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "acc_all", "median_ms"]
+    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "time_saved_all",
+            "acc_all", "median_ms"]
     for split, rows in table.groupby("split", sort=False):
         print(f"{split}: {rows['n_messages'].iloc[0]} messages "
               f"({rows['n_seen'].iloc[0]} seen in train, {rows['n_new'].iloc[0]} new)")

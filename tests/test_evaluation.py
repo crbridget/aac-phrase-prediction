@@ -101,3 +101,23 @@ def test_mixed_fills_empty_phrase_slots_with_words(tmp_path):
 
 def test_word_helper():
     assert word("hi") == Suggestion("hi", ("hi",))
+
+
+def test_time_model_charges_a_look_per_changed_list():
+    from aac.evaluation.harness import (ITEM_SECONDS, LOOK_SECONDS, TAP_SECONDS, seconds,
+                                        time_saved)
+    # "go home": nothing typed, both shown: picks "go" (1 tap, 1 look at 2 items); the
+    # list changes, both shown again: picks "home" (1 tap, 1 look at 2 items).
+    # Typing every letter: 2 + 1 + 4 = 7 taps.
+    r = simulate(units("go home"), Fixed("go", "home"), k=10, core=[])
+    assert (r.taps, r.looks, r.look_items) == (2, 2, 4)
+    expected = 2 * TAP_SECONDS + 2 * LOOK_SECONDS + 4 * ITEM_SECONDS
+    assert seconds(r) == expected
+    assert time_saved([r]) == round(1 - expected / (7 * TAP_SECONDS), 4)
+
+
+def test_time_model_no_look_when_nothing_shown():
+    r = simulate(units("hi"), Fixed(), k=10, core=[])
+    assert (r.taps, r.looks) == (2, 0)
+    from aac.evaluation.harness import time_saved
+    assert time_saved([r]) == 0.0
