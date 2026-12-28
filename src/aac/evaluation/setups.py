@@ -6,11 +6,14 @@
     ngram_her              Kneser-Ney n-gram on her train messages
     ngram_blend            lam * ngram_her + (1 - lam) * ngram_aac
     lm                     a neural LM (LM_MODEL), or with lm_adapter, a fine-tuned one
+    lm_knn                 lm mixed with a kNN datastore of her train messages
+                           (models.knn), weight knn_lam on the kNN votes
     phrase_bank+ngram_blend:4   phrases and words on one grid, 4 of the k slots for phrases
 
 The n-grams share one vocabulary (her train words plus the AAC corpus's), so
 they can be blended; the lm setup ranks the same words. Names in results
-carry the settings, e.g. ngram3_blend0.3, lm_smollm2-135m, or lm_<adapter folder>.
+carry the settings, e.g. ngram3_blend0.3, lm_smollm2-135m, lm_<adapter folder>,
+or lm_<adapter folder>_knn0.3.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ LM_MODEL = "HuggingFaceTB/SmolLM2-135M"  # the only one fast enough (bench_lm_sp
 # the fine-tuned adapter the scripts use by default, relative to the repo root;
 # made by `finetune_lm.py --her` (models/ is kept out of git)
 LM_ADAPTER = "models/lora/smollm2-135m_imagine+her_r16_lr0.0002"
+KNN_LAMBDA = 0.3  # weight on the kNN votes; tune with tune_knn.py
 MIXED_RE = re.compile(r"(\w+)\+(\w+):(\d+)")
 
 
@@ -56,12 +60,32 @@ def word_predictor(name: str, models, order: int, lam: float) -> Predictor:
     return LanguageModel(Blend([her, aac], [lam, 1 - lam]), f"ngram{order}_blend{lam:g}")
 
 
+def lm_predictor(train, aac, lm_model: str, lm_adapter: str | None,
+                 knn_lam: float | None) -> Predictor:
+    """The neural LM over the shared vocabulary; with knn_lam, mixed with a kNN
+    datastore of the train messages."""
+    from ..models.lm import WordScorer  # imports torch: only when needed
+    vocab = shared_vocab(train["text"].fillna(""), aac["text"].fillna(""))
+    if lm_adapter:  # fine-tuned: the adapter knows its base model
+        lm_model = json.loads((Path(lm_adapter) / "adapter_config.json").read_text())["base_model_name_or_path"]
+        name = f"lm_{Path(lm_adapter).name}"
+    else:
+        name = f"lm_{lm_model.split('/')[-1].lower()}"
+    scorer = WordScorer(lm_model, vocab, adapter=lm_adapter)
+    if knn_lam is not None:
+        from ..models.knn import Datastore
+        scorer.use_knn(Datastore(scorer, train["text"].fillna("")), knn_lam)
+        name += f"_knn{knn_lam:g}"
+    return SubwordLM(scorer, name)
+
+
 def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COUNT,
                  half_life_days: float | None = HALF_LIFE_DAYS, aac: pd.DataFrame | None = None,
                  order: int = NGRAM_ORDER, lam: float = BLEND_LAMBDA,
-                 lm_model: str = LM_MODEL, lm_adapter: str | None = None) -> list[Predictor]:
+                 lm_model: str = LM_MODEL, lm_adapter: str | None = None,
+                 knn_lam: float = KNN_LAMBDA) -> list[Predictor]:
     """train: her train split. aac: the AAC training messages (a text column),
-    needed only for the ngram and lm setups."""
+    needed only for the ngram and lm setups. The kNN datastore uses `train`."""
     parts = [p for n in names for p in (MIXED_RE.fullmatch(n).groups()[:2]
                                         if MIXED_RE.fullmatch(n) else [n])]
     base: dict[str, Predictor] = {}
@@ -77,17 +101,10 @@ def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COU
         models = ngram_models(train["text"].fillna(""), aac["text"].fillna(""), order)
         for n in set(ngram_names):
             base[n] = word_predictor(n, models, order, lam)
-    if "lm" in parts:
+    for n in {"lm", "lm_knn"} & set(parts):
         if aac is None:
-            raise ValueError("the lm setup needs the AAC corpus for its word list: run clean_aac_corpus.py")
-        from ..models.lm import WordScorer  # imports torch: only when needed
-        vocab = shared_vocab(train["text"].fillna(""), aac["text"].fillna(""))
-        if lm_adapter:  # fine-tuned: the adapter knows its base model
-            lm_model = json.loads((Path(lm_adapter) / "adapter_config.json").read_text())["base_model_name_or_path"]
-            name = f"lm_{Path(lm_adapter).name}"
-        else:
-            name = f"lm_{lm_model.split('/')[-1].lower()}"
-        base["lm"] = SubwordLM(WordScorer(lm_model, vocab, adapter=lm_adapter), name)
+            raise ValueError("the lm setups need the AAC corpus for their word list: run clean_aac_corpus.py")
+        base[n] = lm_predictor(train, aac, lm_model, lm_adapter, knn_lam if n == "lm_knn" else None)
 
     out = []
     for name in names:
@@ -98,5 +115,5 @@ def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COU
             out.append(base[name])
         else:
             raise ValueError(f"Unknown setup {name!r}. Known: phrase_bank, unigram, "
-                             "ngram_aac, ngram_her, ngram_blend, lm, or a+b:N")
+                             "ngram_aac, ngram_her, ngram_blend, lm, lm_knn, or a+b:N")
     return out

@@ -13,6 +13,8 @@ the command line:
     lm                     neural LM (--lm-model) with a LoRA adapter (--lm-adapter,
                            default the one from finetune_lm.py --her; none for
                            the pretrained model), ranking the n-grams' words
+    lm_knn                 lm mixed with a kNN datastore of her train messages,
+                           --knn-lam on the kNN votes
     phrase_bank+unigram:4  phrases and words on one grid, 4 of the k slots for phrases
 
 n-gram and lm setups need data/external/imagine.csv (clean_aac_corpus.py); their
@@ -53,7 +55,8 @@ from pathlib import Path
 
 import pandas as pd
 from aac.evaluation import evaluate
-from aac.evaluation.setups import BLEND_LAMBDA, LM_ADAPTER, LM_MODEL, NGRAM_ORDER, build_setups
+from aac.evaluation.setups import (BLEND_LAMBDA, KNN_LAMBDA, LM_ADAPTER, LM_MODEL, NGRAM_ORDER,
+                                   build_setups)
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -147,6 +150,8 @@ def main():
     parser.add_argument("--lm-model", default=LM_MODEL, help="lm: Hugging Face model name")
     parser.add_argument("--lm-adapter", default=LM_ADAPTER,
                         help="lm: a LoRA adapter folder from finetune_lm.py, or none")
+    parser.add_argument("--knn-lam", type=float, default=KNN_LAMBDA,
+                        help="lm_knn: weight on the kNN votes")
     args = parser.parse_args()
 
     adapter = lm_adapter_path(args.lm_adapter) if any("lm" in s for s in args.setups) else None
@@ -156,7 +161,7 @@ def main():
     try:
         setups = build_setups(args.setups, train, args.min_count, args.half_life,
                               aac, args.order, args.lam, args.lm_model,
-                              adapter)
+                              adapter, args.knn_lam)
     except ValueError as e:
         raise SystemExit(e)
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}

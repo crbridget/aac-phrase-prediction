@@ -18,6 +18,10 @@ word. That's usually a few words, not hundreds. The context pass is cached,
 so typing letters of the same word only filters and occasionally scores a few
 more words.
 
+With use_knn(), a kNN datastore of her messages (models.knn) is mixed in:
+only the few words its neighbors vote for need exact scores, so top() stays
+fast.
+
 A LoRA adapter from scripts/finetune_lm.py can be passed as `adapter`; it is
 merged into the model's weights, so a fine-tuned model is exactly as fast.
 
@@ -80,7 +84,25 @@ class WordScorer:
         self.groups = {where: self._group(p) for where, p in self.pieces.items()}
         self.word_array = np.array(self.words)
         self._masks: dict[str, np.ndarray] = {}
-        self._state = None  # (context, where, cache, bound, exact, known) for the last context
+        self._state = None  # (context, where, cache, bound, exact, known, p_knn) for the last context
+        self.knn, self.knn_lam = None, 0.0
+
+    def use_knn(self, datastore, lam: float):
+        """Mix the datastore's votes in: p = lam * p_knn + (1 - lam) * p_lm.
+        datastore None turns it off."""
+        self.knn, self.knn_lam = datastore, lam
+        self._state = None
+
+    def context_ids(self, context: list[str]) -> list[int]:
+        """Token ids the model reads for this message so far."""
+        return context_ids(self.tok, context)
+
+    @torch.no_grad()
+    def hidden_states(self, context: list[str]) -> torch.Tensor:
+        """The model's last-layer vector at every token of the message so far
+        (one row per token of context_ids), as the kNN datastore stores them."""
+        ids = torch.tensor([self.context_ids(context)], device=self.device)
+        return self.model(ids, output_hidden_states=True).hidden_states[-1][0]
 
     def _group(self, pieces):
         """Per piece count: word indices and their pieces as a tensor."""
@@ -104,7 +126,8 @@ class WordScorer:
         next-piece logits and key-value cache)."""
         where = "mid" if context else "start"
         ids = context_ids(self.tok, context)
-        return where, self.model(torch.tensor([ids], device=self.device), use_cache=True)
+        return where, self.model(torch.tensor([ids], device=self.device), use_cache=True,
+                                 output_hidden_states=self.knn is not None)
 
     def _score_rest(self, cache, pieces: torch.Tensor) -> torch.Tensor:
         """Sum of log P(piece_i | context, earlier pieces) for pieces 2..n, per row."""
@@ -118,36 +141,51 @@ class WordScorer:
     def top(self, context: list[str], partial: str, k: int) -> list[str]:
         """The k most likely words that start with `partial`, best first.
 
-        Same answer as ranking scores(), but only scores the multi-piece words
-        that could make the top k. Reuses work while the context stays the same.
+        Same answer as ranking scores() (mixed with the kNN votes if on), but
+        only scores the multi-piece words that could make the top k. Reuses
+        work while the context stays the same.
         """
         if self._state is None or self._state[0] != tuple(context):
             where, out = self._context_pass(context)
             first, _ = self.groups[where]
             bound = torch.log_softmax(out.logits[0, -1].float(), -1)[first].cpu().numpy()
             known = np.array([len(p) == 1 for p in self.pieces[where]])
-            self._state = (tuple(context), where, out.past_key_values, bound, bound.copy(), known)
-        _, where, cache, bound, exact, known = self._state
+            p_knn = self.knn.probs(out.hidden_states[-1][0, -1]) if self.knn is not None else None
+            self._state = (tuple(context), where, out.past_key_values, bound, bound.copy(), known, p_knn)
+        _, where, cache, bound, exact, known, p_knn = self._state
+
+        def mixed(logp, idx):
+            """log of lam * p_knn + (1 - lam) * p_lm; grows with logp, so a bound stays a bound."""
+            if p_knn is None:
+                return logp
+            lam = self.knn_lam
+            return np.log(lam * p_knn[idx] + (1 - lam) * np.exp(logp))
+
+        def score(idx):
+            """Exact scores for these words, one pass per piece count."""
+            by_len = defaultdict(list)
+            for i in idx:
+                by_len[len(self.pieces[where][i])].append(i)
+            for group in by_len.values():
+                for s in range(0, len(group), BATCH):
+                    b = group[s:s + BATCH]
+                    pieces = torch.tensor([self.pieces[where][i] for i in b], device=self.device)
+                    exact[b] = bound[b] + self._score_rest(cache, pieces).cpu().numpy()
+                    known[b] = True
 
         if partial not in self._masks:
             self._masks[partial] = np.char.startswith(self.word_array, partial)
         cand = np.nonzero(self._masks[partial])[0]
+        if p_knn is not None:  # the neighbors' words: few, and their mix isn't monotone, so score them
+            score(cand[~known[cand] & (p_knn[cand] > 0)])
         # Any unscored word whose first-piece bound beats the k-th best known score
         # could make the top k: score all of them in one pass per piece count.
-        known_vals = np.sort(exact[cand[known[cand]]])[::-1]
+        kc = cand[known[cand]]
+        known_vals = np.sort(mixed(exact[kc], kc))[::-1]
         kth = known_vals[k - 1] if len(known_vals) >= k else -np.inf
-        need = cand[~known[cand] & (bound[cand] > kth)]
-        by_len = defaultdict(list)
-        for i in need:
-            by_len[len(self.pieces[where][i])].append(i)
-        for idx in by_len.values():
-            for s in range(0, len(idx), BATCH):
-                b = idx[s:s + BATCH]
-                pieces = torch.tensor([self.pieces[where][i] for i in b], device=self.device)
-                exact[b] = bound[b] + self._score_rest(cache, pieces).cpu().numpy()
-                known[b] = True
+        score(cand[~known[cand] & (mixed(bound[cand], cand) > kth)])
         # unscored words left have bound <= kth, so they can't beat the top k
-        val = np.where(known[cand], exact[cand], -np.inf)
+        val = np.where(known[cand], mixed(exact[cand], cand), -np.inf)
         return [self.words[i] for i in cand[np.argsort(-val, kind="stable")[:k]]]
 
     @torch.no_grad()
