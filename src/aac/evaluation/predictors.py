@@ -11,6 +11,11 @@ A predictor gets what she has typed so far and returns ranked suggestions:
 
 A Suggestion's `units` is what picking it inserts, starting with the current
 word: a word suggestion is one unit, a phrase is the rest of the phrase.
+
+A predictor may also have begin(message), called before each message is
+typed with the message's row (text, prev_text, prev_is_her, ...), so it can
+use the conversation, e.g. what the other person just said. It must only
+read the previous message, never the text being typed.
 """
 
 from __future__ import annotations
@@ -115,6 +120,12 @@ class Mixed:
         self.phrases, self.words, self.phrase_slots = phrases, words, phrase_slots
         self.name = f"{phrases.name}+{words.name}:{phrase_slots}"
 
+    def begin(self, message: dict):
+        """Pass the conversation on to both sides."""
+        for side in (self.phrases, self.words):
+            if hasattr(side, "begin"):
+                side.begin(message)
+
     def predict(self, context, partial, k):
         """Phrases first (up to phrase_slots), then words not already shown."""
         p = self.phrases.predict(context, partial, k)
@@ -160,13 +171,40 @@ class LanguageModel:
         return [word(str(w)) for w in self.words[order[:k]]]
 
 
+CONTEXTS = ("none", "partner", "any")
+
+
+def previous_message(message: dict, context: str) -> list[str]:
+    """Units of the previous message to read first, per the context setting:
+
+    none     nothing
+    partner  the previous message, if the other person sent it (she's replying)
+    any      the previous message, whoever sent it (her own last one too)
+    """
+    prev = message.get("prev_text")
+    if context == "none" or not isinstance(prev, str):
+        return []
+    if context == "partner" and str(message.get("prev_is_her")).lower() in ("1", "true"):
+        return []
+    return units(prev)
+
+
 class SubwordLM:
     """Next-word suggestions from a neural language model (models.lm.WordScorer):
-    its most likely candidate words that start with the letters typed."""
+    its most likely candidate words that start with the letters typed.
 
-    def __init__(self, scorer, name: str):
+    context: which previous message the model reads first (see previous_message).
+    """
+
+    def __init__(self, scorer, name: str, context: str = "none"):
         """scorer: a WordScorer. name: how it shows in results."""
-        self.scorer, self.name = scorer, name
+        if context not in CONTEXTS:
+            raise ValueError(f"context must be one of {CONTEXTS}")
+        self.scorer, self.name, self.context = scorer, name, context
+
+    def begin(self, message: dict):
+        """Read the previous message in the conversation, per self.context."""
+        self.scorer.set_before(previous_message(message, self.context))
 
     def predict(self, context, partial, k):
         """The k most likely words starting with partial."""

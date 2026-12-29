@@ -15,6 +15,9 @@ the command line:
                            the pretrained model), ranking the n-grams' words
     lm_knn                 lm mixed with a kNN datastore of her train messages,
                            --knn-lam on the kNN votes
+--context partner (or any) lets the lm setups read the previous message in
+the conversation first. ksr_reply scores only messages answering the other
+person. The AAC sets have no conversation, so it changes nothing there.
     phrase_bank+unigram:4  phrases and words on one grid, 4 of the k slots for phrases
 
 n-gram and lm setups need data/external/imagine.csv (clean_aac_corpus.py); their
@@ -58,6 +61,7 @@ from pathlib import Path
 
 import pandas as pd
 from aac.evaluation import evaluate
+from aac.evaluation.predictors import CONTEXTS
 from aac.evaluation.setups import (BLEND_LAMBDA, KNN_LAMBDA, LM_ADAPTER, LM_MODEL, NGRAM_ORDER,
                                    build_setups)
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
@@ -155,6 +159,8 @@ def main():
                         help="lm: a LoRA adapter folder from finetune_lm.py, or none")
     parser.add_argument("--knn-lam", type=float, default=KNN_LAMBDA,
                         help="lm_knn: weight on the kNN votes")
+    parser.add_argument("--context", choices=CONTEXTS, default="none",
+                        help="lm setups: previous message to read first")
     args = parser.parse_args()
 
     adapter = lm_adapter_path(args.lm_adapter) if any("lm" in s for s in args.setups) else None
@@ -164,7 +170,7 @@ def main():
     try:
         setups = build_setups(args.setups, train, args.min_count, args.half_life,
                               aac, args.order, args.lam, args.lm_model,
-                              adapter, args.knn_lam)
+                              adapter, args.knn_lam, args.context)
     except ValueError as e:
         raise SystemExit(e)
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}
@@ -194,7 +200,7 @@ def main():
         print("secondary (refresh=letter): ksr and time saved, by split and k\n")
         print(side.loc[order].map("{:.1%}".format).to_string(), "\n")
 
-    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "time_saved_all",
+    cols = ["setup", "k", "refresh", "ksr_all", "ksr_seen", "ksr_new", "ksr_reply", "time_saved_all",
             "acc_all", "median_ms"]
     for split, rows in table.groupby("split", sort=False):
         print(f"{split}: {rows['n_messages'].iloc[0]} messages "

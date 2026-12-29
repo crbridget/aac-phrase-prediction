@@ -8,12 +8,15 @@
     lm                     a neural LM (LM_MODEL), or with lm_adapter, a fine-tuned one
     lm_knn                 lm mixed with a kNN datastore of her train messages
                            (models.knn), weight knn_lam on the kNN votes
+
+The lm setups can read the previous message in the conversation first
+(lm_context: none, partner or any; see predictors.previous_message).
     phrase_bank+ngram_blend:4   phrases and words on one grid, 4 of the k slots for phrases
 
 The n-grams share one vocabulary (her train words plus the AAC corpus's), so
 they can be blended; the lm setup ranks the same words. Names in results
 carry the settings, e.g. ngram3_blend0.3, lm_smollm2-135m, lm_<adapter folder>,
-or lm_<adapter folder>_knn0.3.
+lm_<adapter folder>_knn0.3, or ..._ctxpartner.
 """
 
 from __future__ import annotations
@@ -61,9 +64,9 @@ def word_predictor(name: str, models, order: int, lam: float) -> Predictor:
 
 
 def lm_predictor(train, aac, lm_model: str, lm_adapter: str | None,
-                 knn_lam: float | None) -> Predictor:
+                 knn_lam: float | None, context: str = "none") -> Predictor:
     """The neural LM over the shared vocabulary; with knn_lam, mixed with a kNN
-    datastore of the train messages."""
+    datastore of the train messages; with context, reading the previous message."""
     from ..models.lm import WordScorer  # imports torch: only when needed
     vocab = shared_vocab(train["text"].fillna(""), aac["text"].fillna(""))
     if lm_adapter:  # fine-tuned: the adapter knows its base model
@@ -76,14 +79,16 @@ def lm_predictor(train, aac, lm_model: str, lm_adapter: str | None,
         from ..models.knn import Datastore
         scorer.use_knn(Datastore(scorer, train["text"].fillna("")), knn_lam)
         name += f"_knn{knn_lam:g}"
-    return SubwordLM(scorer, name)
+    if context != "none":
+        name += f"_ctx{context}"
+    return SubwordLM(scorer, name, context)
 
 
 def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COUNT,
                  half_life_days: float | None = HALF_LIFE_DAYS, aac: pd.DataFrame | None = None,
                  order: int = NGRAM_ORDER, lam: float = BLEND_LAMBDA,
                  lm_model: str = LM_MODEL, lm_adapter: str | None = None,
-                 knn_lam: float = KNN_LAMBDA) -> list[Predictor]:
+                 knn_lam: float = KNN_LAMBDA, lm_context: str = "none") -> list[Predictor]:
     """train: her train split. aac: the AAC training messages (a text column),
     needed only for the ngram and lm setups. The kNN datastore uses `train`."""
     parts = [p for n in names for p in (MIXED_RE.fullmatch(n).groups()[:2]
@@ -104,7 +109,8 @@ def build_setups(names: list[str], train: pd.DataFrame, min_count: int = MIN_COU
     for n in {"lm", "lm_knn"} & set(parts):
         if aac is None:
             raise ValueError("the lm setups need the AAC corpus for their word list: run clean_aac_corpus.py")
-        base[n] = lm_predictor(train, aac, lm_model, lm_adapter, knn_lam if n == "lm_knn" else None)
+        base[n] = lm_predictor(train, aac, lm_model, lm_adapter,
+                               knn_lam if n == "lm_knn" else None, lm_context)
 
     out = []
     for name in names:

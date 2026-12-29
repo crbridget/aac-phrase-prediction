@@ -21,6 +21,11 @@ summed over messages. Top-k accuracy: at each word, with the true words
 before it, is that word the start of one of the k suggestions? The
 core row is not part of top-k accuracy.
 
+Replies: messages whose previous message came from the other person (she's
+answering them) are also scored on their own (ksr_reply, time_saved_reply),
+to see what reading the conversation adds. Predictors with begin() get each
+message's row first, so they can read the previous message.
+
 Time saved (secondary, added 2026-12-28): KSR treats reading the
 suggestions as free, but studies of word prediction with motor-impaired
 users (Koester & Levine 1994, 1996) found the time spent reading them
@@ -131,6 +136,13 @@ def time_saved(rs: list[MessageResult]) -> float | None:
     return round(1 - sum(seconds(r) for r in rs) / base, 4) if base else None
 
 
+def is_reply(message: dict) -> bool:
+    """Did the other person send the message just before this one?"""
+    prev = message.get("prev_text")
+    return isinstance(prev, str) and bool(prev.strip()) and \
+        str(message.get("prev_is_her")).lower() not in ("1", "true")
+
+
 def word_accuracy(us: list[str], predictor: Predictor, k: int, r: MessageResult) -> None:
     """Top-k next-word accuracy at each word, given the true words before it."""
     for i, u in enumerate(us):
@@ -159,11 +171,14 @@ def evaluate(predictor: Predictor, messages: list[dict], k: int, refresh: str):
         us = units(m["text"])
         if not us:
             continue
+        if hasattr(predictor, "begin"):
+            predictor.begin(m)
         r = simulate(us, predictor, k, refresh)
         word_accuracy(us, predictor, k, r)
         per.append((m, r))
         rows.append({
-            "id": m["id"], "seen_in_train": m["seen_in_train"], "text": m["text"],
+            "id": m["id"], "seen_in_train": m["seen_in_train"], "reply": is_reply(m),
+            "text": m["text"],
             "taps": r.taps, "baseline_taps": r.baseline,
             "ksr": round(1 - r.taps / r.baseline, 4),
             "picks": r.picks, "phrase_picks": r.phrase_picks,
@@ -175,13 +190,15 @@ def evaluate(predictor: Predictor, messages: list[dict], k: int, refresh: str):
     seen = [r for m, r in per if int(m["seen_in_train"])]
     new = [r for m, r in per if not int(m["seen_in_train"])]
     every = [r for _, r in per]
+    reply = [r for m, r in per if is_reply(m)]
     ms = [x for r in every for x in r.ms]
     summary = {
         "setup": predictor.name, "k": k, "refresh": refresh,
-        "n_messages": len(every), "n_seen": len(seen), "n_new": len(new),
+        "n_messages": len(every), "n_seen": len(seen), "n_new": len(new), "n_reply": len(reply),
         "ksr_all": ksr(every), "ksr_seen": ksr(seen), "ksr_new": ksr(new),
         "time_saved_all": time_saved(every), "time_saved_seen": time_saved(seen),
         "time_saved_new": time_saved(new),
+        "ksr_reply": ksr(reply), "time_saved_reply": time_saved(reply),
         "acc_all": accuracy(every), "acc_seen": accuracy(seen), "acc_new": accuracy(new),
         "taps": sum(r.taps for r in every), "baseline_taps": sum(r.baseline for r in every),
         "phrase_picks": sum(r.phrase_picks for r in every),

@@ -51,11 +51,22 @@ def start_id(tok) -> int:
     return tok.bos_token_id if tok.bos_token_id is not None else tok.eos_token_id
 
 
-def context_ids(tok, context: list[str]) -> list[int]:
+def context_ids(tok, context: list[str], before: list[str] | None = None) -> list[int]:
     """Token ids for a message so far, as the scorer sees it: the start token,
-    then the units joined by spaces. Fine-tuning uses the same format."""
-    return [start_id(tok)] + (tok(" ".join(context), add_special_tokens=False).input_ids
-                              if context else [])
+    then the units joined by spaces. Fine-tuning uses the same format.
+
+    before: the previous message in the conversation (e.g. what the other
+    person just said), put first as a message of its own: start token,
+    its units, start token again. Models like SmolLM2 use one token to
+    start and end messages, so this reads as one message after another.
+    """
+    start = start_id(tok)
+    ids = [start]
+    if before:
+        ids += tok(" ".join(before), add_special_tokens=False).input_ids + [start]
+    if context:
+        ids += tok(" ".join(context), add_special_tokens=False).input_ids
+    return ids
 
 
 class WordScorer:
@@ -86,6 +97,13 @@ class WordScorer:
         self._masks: dict[str, np.ndarray] = {}
         self._state = None  # (context, where, cache, bound, exact, known, p_knn) for the last context
         self.knn, self.knn_lam = None, 0.0
+        self.before: list[str] = []  # previous message in the conversation, read before this one
+
+    def set_before(self, before: list[str] | None):
+        """Read this previous message (units) before the message being typed; None or [] for none."""
+        before = list(before or [])
+        if before != self.before:
+            self.before, self._state = before, None
 
     def use_knn(self, datastore, lam: float):
         """Mix the datastore's votes in: p = lam * p_knn + (1 - lam) * p_lm.
@@ -94,8 +112,8 @@ class WordScorer:
         self._state = None
 
     def context_ids(self, context: list[str]) -> list[int]:
-        """Token ids the model reads for this message so far."""
-        return context_ids(self.tok, context)
+        """Token ids the model reads for this message so far (after self.before, if set)."""
+        return context_ids(self.tok, context, self.before)
 
     @torch.no_grad()
     def hidden_states(self, context: list[str]) -> torch.Tensor:
@@ -125,7 +143,7 @@ class WordScorer:
         at the start of the message or mid-message, and the model output (its
         next-piece logits and key-value cache)."""
         where = "mid" if context else "start"
-        ids = context_ids(self.tok, context)
+        ids = self.context_ids(context)
         return where, self.model(torch.tensor([ids], device=self.device), use_cache=True,
                                  output_hidden_states=self.knn is not None)
 

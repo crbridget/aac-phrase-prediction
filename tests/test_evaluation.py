@@ -121,3 +121,25 @@ def test_time_model_no_look_when_nothing_shown():
     assert (r.taps, r.looks) == (2, 0)
     from aac.evaluation.harness import time_saved
     assert time_saved([r]) == 0.0
+
+
+def test_previous_message_settings():
+    from aac.evaluation.predictors import previous_message
+    reply = {"text": "yes", "prev_text": "Are you coming?", "prev_is_her": 0}
+    own = {"text": "and pizza", "prev_text": "I want pasta", "prev_is_her": 1}
+    first = {"text": "hi", "prev_text": float("nan"), "prev_is_her": None}
+    assert previous_message(reply, "none") == []
+    assert previous_message(reply, "partner") == ["are", "you", "coming"]
+    assert previous_message(own, "partner") == []
+    assert previous_message(own, "any") == ["i", "want", "pasta"]
+    assert previous_message(first, "any") == []
+
+
+def test_mixed_passes_begin_on():
+    class Recorder(Fixed):
+        def begin(self, message):
+            self.seen = message
+    words = Recorder("hi")
+    m = {"text": "hi", "prev_text": "hello", "prev_is_her": 0}
+    Mixed(Fixed(), words, 2).begin(m)
+    assert words.seen is m
