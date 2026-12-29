@@ -10,6 +10,7 @@ authors = [
 requires-python = ">=3.10"
 dependencies = [
     "datasets>=5.2.0",
+    "fastapi>=0.162.5",
     "jupyter>=1.1.1",
     "matplotlib>=3.10.9",
     "nltk>=3.10.4",
@@ -22,6 +23,7 @@ dependencies = [
     "pytest>=9.2.0",
     "torch>=2.14.1",
     "transformers>=5.20.2",
+    "uvicorn>=0.54.0",
 ]
 
 [build-system]
@@ -30,3 +32,21 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aac"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["UP007"]  # keep `X | None` and Optional both readable on Python 3.10
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning:fastapi.*"]

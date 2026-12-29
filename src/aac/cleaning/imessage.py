@@ -27,7 +27,7 @@ ATTACHMENT_EXTS = (
 ).split()
 # "IMG_0672.jpeg", "Audio Message.caf", "/Users/.../Attachments/..."
 ATTACHMENT_RE = re.compile(
-    r"^(?:/\S.*|[\w .()-]+\.(?:%s))$" % "|".join(ATTACHMENT_EXTS), re.IGNORECASE
+    r"^(?:/\S.*|[\w .()-]+\.(?:{}))$".format("|".join(ATTACHMENT_EXTS)), re.IGNORECASE
 )
 SYSTEM_LINES = {
     "Started sharing location!",

@@ -60,10 +60,10 @@ from datetime import date
 from pathlib import Path
 
 import pandas as pd
+
 from aac.evaluation import evaluate
 from aac.evaluation.predictors import CONTEXTS
-from aac.evaluation.setups import (BLEND_LAMBDA, KNN_LAMBDA, LM_ADAPTER, LM_MODEL, NGRAM_ORDER,
-                                   build_setups)
+from aac.evaluation.setups import BLEND_LAMBDA, KNN_LAMBDA, LM_ADAPTER, LM_MODEL, NGRAM_ORDER, build_setups
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -172,7 +172,7 @@ def main():
                               aac, args.order, args.lam, args.lm_model,
                               adapter, args.knn_lam, args.context)
     except ValueError as e:
-        raise SystemExit(e)
+        raise SystemExit(e) from None
     settings = {"min_count": args.min_count, "half_life": args.half_life or 0}
     summaries, per_message = [], {}
     for predictor in setups:

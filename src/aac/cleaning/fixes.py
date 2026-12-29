@@ -35,7 +35,7 @@ def apply_spelling(text: str, spelling: dict[str, str]) -> tuple[str, list[str]]
     if not spelling:
         return text, fixes
     pattern = re.compile(
-        r"\b(%s)\b" % "|".join(re.escape(w) for w in sorted(spelling, key=len, reverse=True)),
+        r"\b({})\b".format("|".join(re.escape(w) for w in sorted(spelling, key=len, reverse=True))),
         re.IGNORECASE,
     )
 
@@ -52,7 +52,7 @@ def apply_spelling(text: str, spelling: dict[str, str]) -> tuple[str, list[str]]
 def load_exclude(path: Path) -> set[str]:
     if not path.exists():
         return set()
-    return {l.split("#")[0].strip() for l in path.read_text().splitlines()} - {""}
+    return {line.split("#")[0].strip() for line in path.read_text().splitlines()} - {""}
 
 
 def load_dictionary() -> set[str]:

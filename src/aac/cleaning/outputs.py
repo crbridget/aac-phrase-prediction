@@ -6,9 +6,9 @@ import csv
 from collections import Counter
 from pathlib import Path
 
+from ..text import match_key, words
 from .fixes import in_dictionary, load_dictionary
 from .imessage import Message
-from ..text import match_key, words
 
 
 def her_text_messages(msgs: list[Message], her: str) -> list[Message]:

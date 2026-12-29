@@ -8,6 +8,7 @@ import argparse
 from pathlib import Path
 
 import pandas as pd
+
 from aac.phrases import build_phrase_bank
 
 WORD_KIND = "text"    # kind value for messages with words

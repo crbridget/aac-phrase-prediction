@@ -13,7 +13,8 @@ import pandas as pd
 
 from .text import match_key, words
 
-HALF_LIFE_DAYS = 180  # tuned on val; a use this many days before the latest message counts half; None = no fading
+# tuned on val; a use this many days before the latest message counts half; None = no fading
+HALF_LIFE_DAYS = 180
 WORD_RATIO = 0.75     # difflib similarity between the one differing word
 MIN_COUNT = 1         # tuned on val; drop phrases used fewer times than this
 
@@ -23,7 +24,7 @@ def is_variant(a, b, word_ratio=WORD_RATIO):
     wa, wb = a.split(), b.split()
     if len(wa) != len(wb):
         return False
-    diffs = [(x, y) for x, y in zip(wa, wb) if x != y]
+    diffs = [(x, y) for x, y in zip(wa, wb, strict=True) if x != y]
     return len(diffs) == 1 and SequenceMatcher(None, *diffs[0]).ratio() >= word_ratio
 
 
@@ -64,7 +65,8 @@ def build_phrase_bank(msgs: pd.DataFrame, half_life_days: float | None = HALF_LI
     rows = []
     for key, g in msgs.groupby("key"):
         spellings = g.groupby("text")["timestamp"].agg(["count", "max"])
-        text = spellings.sort_values(["count", "max"], ascending=False).index[0]  # most used, then most recent
+        # the most used spelling, then the most recent
+        text = spellings.sort_values(["count", "max"], ascending=False).index[0]
         rows.append({
             "key": key,
             "text": text,

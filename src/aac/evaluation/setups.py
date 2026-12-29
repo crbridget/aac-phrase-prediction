@@ -70,7 +70,8 @@ def lm_predictor(train, aac, lm_model: str, lm_adapter: str | None,
     from ..models.lm import WordScorer  # imports torch: only when needed
     vocab = shared_vocab(train["text"].fillna(""), aac["text"].fillna(""))
     if lm_adapter:  # fine-tuned: the adapter knows its base model
-        lm_model = json.loads((Path(lm_adapter) / "adapter_config.json").read_text())["base_model_name_or_path"]
+        config = json.loads((Path(lm_adapter) / "adapter_config.json").read_text())
+        lm_model = config["base_model_name_or_path"]
         name = f"lm_{Path(lm_adapter).name}"
     else:
         name = f"lm_{lm_model.split('/')[-1].lower()}"

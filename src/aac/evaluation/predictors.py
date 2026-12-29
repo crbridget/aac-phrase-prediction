@@ -22,9 +22,10 @@ from __future__ import annotations
 
 import csv
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Protocol
+from typing import Protocol
 
 import numpy as np
 
@@ -66,7 +67,7 @@ class PhraseBank:
                 self.phrases.append((r["text"], u))
 
     @classmethod
-    def from_csv(cls, path: Path) -> "PhraseBank":
+    def from_csv(cls, path: Path) -> PhraseBank:
         """Load a phrase bank CSV written by build_phrases.py."""
         with path.open(newline="", encoding="utf-8") as f:
             return cls(list(csv.DictReader(f)))

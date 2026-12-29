@@ -1,7 +1,9 @@
 """ Splits messages.csv into train, testing, and validation sets. """
 
-import pandas as pd
 from pathlib import Path
+
+import pandas as pd
+
 from aac.text import match_key
 
 VAL_START = "2026-06-01"   # val: Jun 1 to Aug 31

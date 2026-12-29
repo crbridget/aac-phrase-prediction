@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..text import classify, normalize
 from .fixes import apply_spelling
 from .imessage import Message, parse_thread
-from ..text import classify, normalize
 
 
 def clean(path: Path, her: str, spelling: dict[str, str], exclude: set[str]) -> list[Message]:

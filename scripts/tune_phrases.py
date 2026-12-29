@@ -15,6 +15,7 @@ from itertools import product
 from pathlib import Path
 
 import pandas as pd
+
 from aac.evaluation import evaluate
 from aac.evaluation.setups import build_setups
 from aac.phrases import HALF_LIFE_DAYS, MIN_COUNT

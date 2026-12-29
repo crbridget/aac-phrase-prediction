@@ -33,6 +33,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+
 from aac.text import match_key, normalize, words
 
 ROOT = Path(__file__).resolve().parent.parent

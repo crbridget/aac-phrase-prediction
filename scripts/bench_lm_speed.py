@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 import torch
+
 from aac.models.lm import WordScorer
 from aac.text import units
 
@@ -79,11 +80,11 @@ def main():
             start, letter, full = [], [], []
             for _ in range(args.runs):
                 for ctx in CONTEXTS:  # each context differs from the last, so nothing is cached
-                    start += time_ms(lambda: scorer.top(ctx, "", 10), 1)
+                    start += time_ms(lambda s=scorer, c=ctx: s.top(c, "", 10), 1)
                     for partial in LETTERS:
-                        letter += time_ms(lambda: scorer.top(ctx, partial, 10), 1)
+                        letter += time_ms(lambda s=scorer, c=ctx, p=partial: s.top(c, p, 10), 1)
             for ctx in CONTEXTS:
-                full += time_ms(lambda: scorer.scores(ctx), 1)
+                full += time_ms(lambda s=scorer, c=ctx: s.scores(c), 1)
             rows.append({
                 "model": name.split("/")[-1], "params_M": round(n_params), "device": device,
                 "multi_piece_words": scorer.n_multi_piece(),

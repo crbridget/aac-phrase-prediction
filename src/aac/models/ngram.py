@@ -44,7 +44,7 @@ the letters she has typed. Words are split with text.units.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -136,7 +136,7 @@ class Blend:
     def __init__(self, models: list[KneserNey], weights: list[float]):
         assert all(m.vocab == models[0].vocab for m in models), "models need a shared vocab"
         assert abs(sum(weights) - 1) < 1e-9, "weights must sum to 1"
-        self.models = [m for m, w in zip(models, weights) if w > 0]
+        self.models = [m for m, w in zip(models, weights, strict=True) if w > 0]
         self.weights = [w for w in weights if w > 0]
         self.vocab, self.index = models[0].vocab, models[0].index
         self.order = max(m.order for m in models)
@@ -146,4 +146,4 @@ class Blend:
 
     def distribution(self, context: tuple[str, ...]) -> np.ndarray:
         return sum(w * m.distribution(m.history(list(context)))
-                   for m, w in zip(self.models, self.weights))
+                   for m, w in zip(self.models, self.weights, strict=True))

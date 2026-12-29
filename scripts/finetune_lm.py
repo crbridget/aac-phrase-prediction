@@ -33,11 +33,12 @@ from pathlib import Path
 
 import pandas as pd
 import torch
+from peft import LoraConfig, get_peft_model
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
 from aac.evaluation.setups import LM_MODEL
 from aac.models.lm import best_device, context_ids
 from aac.text import units
-from peft import LoraConfig, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 ROOT = Path(__file__).resolve().parent.parent
 AAC = ROOT / "data" / "external" / "imagine.csv"

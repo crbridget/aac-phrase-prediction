@@ -104,8 +104,7 @@ def test_word_helper():
 
 
 def test_time_model_charges_a_look_per_changed_list():
-    from aac.evaluation.harness import (ITEM_SECONDS, LOOK_SECONDS, TAP_SECONDS, seconds,
-                                        time_saved)
+    from aac.evaluation.harness import ITEM_SECONDS, LOOK_SECONDS, TAP_SECONDS, seconds, time_saved
     # "go home": nothing typed, both shown: picks "go" (1 tap, 1 look at 2 items); the
     # list changes, both shown again: picks "home" (1 tap, 1 look at 2 items).
     # Typing every letter: 2 + 1 + 4 = 7 taps.
