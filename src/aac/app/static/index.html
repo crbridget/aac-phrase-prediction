@@ -177,6 +177,33 @@ const TOKEN = new URLSearchParams(location.search).get("t") || "";  // secret li
 
 const $ = (id) => document.getElementById(id);
 
+// --- usage log (only when the server runs with --log) ---
+// Every tap of the current message, sent to /api/log as one message when she
+// clears it or leaves the page. Stays on the computer running the server.
+let logging = false;
+let events = [];
+let firstTap = 0;      // performance.now() of the message's first tap
+let startedAt = null;  // the same moment, as a date for the log
+let lastSpoken = "";
+
+function note(kind, extra = {}) {
+  if (!logging) return;
+  const t = performance.now();
+  if (!events.length) { firstTap = t; startedAt = new Date().toISOString(); }
+  events.push({ kind, ms: Math.round(t - firstTap), ...extra });
+}
+
+function sendLog() {
+  if (!logging || !events.length) return;
+  const body = { started_at: startedAt, text: lastSpoken || messageText(), slots, events };
+  events = []; lastSpoken = "";
+  // keepalive: the request still goes out if the page is closing
+  fetch("/api/log?" + new URLSearchParams({ t: TOKEN }), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body), keepalive: true,
+  }).catch(() => {});
+}
+
 function messageText() {
   return [...words, partial].filter(Boolean).join(" ");
 }
@@ -232,7 +259,7 @@ function renderButtons(core, suggestions) {
   core.forEach((w) => {
     const b = document.createElement("button");
     b.textContent = w;
-    b.onclick = () => pick([w]);
+    b.onclick = () => pick([w], { kind: "core" });
     coreEl.appendChild(b);
   });
 
@@ -245,7 +272,7 @@ function renderButtons(core, suggestions) {
     b.textContent = s.phrase ? s.text : display(s.text);
     if (s.phrase) b.className = "phrase";
     b.title = s.phrase ? "adds: " + s.insert.join(" ") : "";
-    b.onclick = () => pick(s.insert);
+    b.onclick = () => pick(s.insert, { kind: "pick", slot: i, phrase: s.phrase });
     grid.appendChild(b);
   }
 }
@@ -276,19 +303,23 @@ async function refresh() {
 }
 
 // --- actions; each one is a tap ---
-function pick(insert) {           // a suggestion or core word: replaces the letters typed, adds a space
+function pick(insert, how) {      // a suggestion or core word: replaces the letters typed, adds a space
+  const { kind, ...extra } = how;
+  note(kind, { value: insert.join(" "), ...extra });
   words.push(...insert);
   partial = "";
   taps++;
   refresh();
 }
 function typeLetter(ch) {
+  note("letter", { value: ch });
   partial += ch;
   taps++;
   refresh();
 }
 function space() {
   if (!partial) return;
+  note("space");
   words.push(partial);
   partial = "";
   taps++;
@@ -298,16 +329,21 @@ function undo() {
   if (partial) partial = partial.slice(0, -1);
   else if (words.length) partial = words.pop().slice(0, -1);
   else return;
+  note("undo");
   taps++;
   refresh();
 }
 function clearAll() {
+  sendLog();
   words = []; partial = ""; taps = 0;
   refresh();
 }
 function speak() {
   const text = messageText();
-  if (!text || !("speechSynthesis" in window)) return;
+  if (!text) return;
+  note("speak", { value: text });
+  lastSpoken = text;
+  if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const btn = $("speak");
@@ -372,8 +408,13 @@ $("slots").onclick = () => {
 // which data the server runs on: public (sample, safe to show) or private (her messages)
 fetch("/api/health?" + new URLSearchParams({ t: TOKEN }))
   .then((r) => r.json())
-  .then((h) => { $("mode").textContent = `${h.mode} · ${h.phrases} phrases`; $("mode").className = `badge ${h.mode}`; })
+  .then((h) => {
+    logging = h.logging;
+    $("mode").textContent = `${h.mode} · ${h.phrases} phrases` + (logging ? " · logging" : "");
+    $("mode").className = `badge ${h.mode}`;
+  })
   .catch(() => {});
+window.addEventListener("pagehide", sendLog);  // the message in progress when she leaves
 
 renderSlots();
 buildKeys();

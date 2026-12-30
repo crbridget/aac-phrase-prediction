@@ -3,6 +3,8 @@
     GET  /              the page (static/index.html)
     GET  /api/health    is it up, and which mode and setup it runs
     POST /api/predict   {words, partial, k} -> {core, suggestions, ms}
+    POST /api/log       save one finished message's taps (only with --log)
+    GET  /api/usage     totals from the log: real savings and speed (only with --log)
 
 create_app() takes an already-built predictor, so tests can pass a tiny fake
 one and never load a model or any data.
@@ -24,14 +26,18 @@ from fastapi.responses import FileResponse
 from ..evaluation.harness import CORE_WORDS
 from ..evaluation.predictors import Predictor
 from ..text import units
-from .schemas import Health, PredictRequest, PredictResponse, SuggestionOut
+from .schemas import Health, LogRequest, PredictRequest, PredictResponse, SuggestionOut, UsageSummary
+from .usage import UsageLog
 
 PAGE = Path(__file__).parent / "static" / "index.html"
 
 
 def create_app(predictor: Predictor, mode: str, phrases: int = 0,
-               token: str | None = None) -> FastAPI:
-    """The app around one predictor. mode and phrases are reported by /api/health."""
+               token: str | None = None, usage: UsageLog | None = None) -> FastAPI:
+    """The app around one predictor. mode and phrases are reported by /api/health.
+
+    usage: where to log her messages; None (the default) logs nothing.
+    """
     app = FastAPI(title="AAC phrase prediction", docs_url="/api/docs" if not token else None)
     lock = threading.Lock()  # the LM keeps state between calls: one prediction at a time
 
@@ -45,7 +51,21 @@ def create_app(predictor: Predictor, mode: str, phrases: int = 0,
 
     @app.get("/api/health", response_model=Health, dependencies=[Depends(check_token)])
     def health():
-        return Health(status="ok", mode=mode, setup=predictor.name, phrases=phrases)
+        return Health(status="ok", mode=mode, setup=predictor.name, phrases=phrases,
+                      logging=usage is not None)
+
+    def require_log():
+        if usage is None:
+            raise HTTPException(status_code=404, detail="logging is off (start with --log)")
+
+    @app.post("/api/log", status_code=201, dependencies=[Depends(check_token), Depends(require_log)])
+    def log_message(msg: LogRequest):
+        return {"id": usage.record(msg)}
+
+    @app.get("/api/usage", response_model=UsageSummary,
+             dependencies=[Depends(check_token), Depends(require_log)])
+    def usage_summary():
+        return usage.summary()
 
     @app.post("/api/predict", response_model=PredictResponse, dependencies=[Depends(check_token)])
     def predict(req: PredictRequest):

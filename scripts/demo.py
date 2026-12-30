@@ -3,11 +3,16 @@
     uv run scripts/demo.py              her messages (private), this computer only
     uv run scripts/demo.py --public     no private data: safe to share your screen
     uv run scripts/demo.py --lan        open it on her iPad over home Wi-Fi
+    uv run scripts/demo.py --log        also save every message and tap to data/usage.db
 
 The server listens on this computer only (127.0.0.1); her messages never
 leave it. --lan makes it reachable from the local network, so it requires a
 secret link (printed when it starts); use it only on a trusted home network
 and stop it afterwards.
+
+--log keeps a local SQLite log of real use (see src/aac/app/usage.py); in
+public mode it goes to data/usage_public.db, apart from hers. See the totals
+with scripts/usage_report.py.
 
 The API docs are at /api/docs (not with --lan).
 """
@@ -19,8 +24,11 @@ import webbrowser
 
 import uvicorn
 
-from aac.app.build import MODES, build_predictor
+from aac.app.build import MODES, ROOT, build_predictor
 from aac.app.server import create_app
+from aac.app.usage import UsageLog
+
+LOGS = {"private": ROOT / "data" / "usage.db", "public": ROOT / "data" / "usage_public.db"}
 
 
 def lan_ip() -> str:
@@ -42,6 +50,8 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     parser.add_argument("--lan", action="store_true",
                         help="let devices on the same Wi-Fi open it (e.g. her iPad), with a secret link")
+    parser.add_argument("--log", action="store_true",
+                        help="save every message and tap to a local SQLite file in data/")
     args = parser.parse_args()
 
     mode = MODES[1] if args.public else MODES[0]
@@ -50,7 +60,10 @@ def main():
     print(f"{predictor.name}: {n_phrases} phrases ({mode} mode)")
 
     token = secrets.token_urlsafe(8) if args.lan else None
-    app = create_app(predictor, mode, n_phrases, token)
+    usage = UsageLog(LOGS[mode], mode, predictor.name) if args.log else None
+    if usage:
+        print(f"Logging messages and taps to {usage.path.relative_to(ROOT)}")
+    app = create_app(predictor, mode, n_phrases, token, usage)
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     if args.lan:
         url = f"http://{lan_ip()}:{args.port}/?t={token}"

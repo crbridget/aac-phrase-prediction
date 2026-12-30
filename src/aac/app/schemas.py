@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -31,3 +34,36 @@ class Health(BaseModel):
     mode: str = Field(description="private (her messages) or public (no private data)")
     setup: str = Field(description="the prediction setup's name")
     phrases: int = Field(description="phrases in the phrase bank")
+    logging: bool = Field(False, description="whether usage is saved to the local log (--log)")
+
+
+class Event(BaseModel):
+    """One tap while writing a message."""
+
+    kind: Literal["letter", "space", "undo", "pick", "core", "speak"]
+    ms: int = Field(ge=0, description="milliseconds since the message's first tap")
+    value: str = Field("", max_length=500, description="the letter, the words added, or what was spoken")
+    slot: int | None = Field(None, ge=0, le=11, description="picks: position in the grid, 0 = top left")
+    phrase: bool = Field(False, description="picks: a whole phrase")
+
+
+class LogRequest(BaseModel):
+    """One finished message, sent when she clears it or leaves the page."""
+
+    started_at: datetime = Field(description="when she made the first tap")
+    text: str = Field(max_length=500, description="what she said, or had typed if never spoken")
+    slots: int = Field(ge=1, le=12, description="suggestions on screen")
+    events: list[Event] = Field(max_length=2000)
+
+
+class UsageSummary(BaseModel):
+    """The real versions of the harness metrics, over every logged message."""
+
+    spoken: int = Field(description="messages she spoke")
+    abandoned: int = Field(description="messages cleared without speaking")
+    ksr: float | None = Field(description="keystroke savings over spoken messages")
+    words_per_minute: float | None
+    seconds_per_tap: float | None = Field(description="her real pace; the harness assumes 1.5")
+    taps_by_kind: dict[str, int]
+    picks_by_slot: dict[int, int] = Field(description="how often each grid position was picked")
+    runs: list[str] = Field(description="server runs: how many, in which mode, with which setup")

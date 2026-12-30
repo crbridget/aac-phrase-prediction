@@ -120,13 +120,32 @@ The app listens on `127.0.0.1` only. `--lan` (for testing on her iPad) requires 
 secret link. `--public` runs with **no private data**: a fake sample of messages
 (`sample/messages.csv`) and a model fine-tuned on the public corpus only.
 
+## Usage log
+
+The evaluation simulates a perfect typist; `--log` records the real thing. Each
+message she writes, with every tap (letter, space, undo, pick, core word,
+Speak) and its timing, goes into a local SQLite file, `data/usage.db`
+(git-ignored, like her messages; the public demo logs to its own file):
+
+```
+sessions   one row per server run: mode, prediction setup
+messages   one row per message: text, taps, taps to type every letter, seconds
+events     one row per tap: kind, ms since the first tap, grid slot for picks
+```
+
+From these, `scripts/usage_report.py` (or `GET /api/usage`) gives the real
+versions of the harness metrics: keystroke savings, words per minute, which
+grid slots she actually picks, and her seconds per tap, which replaces the
+harness's assumed 1.5 s. Logging is off unless the app starts with `--log`,
+and the page shows "logging" in its badge while it is on.
+
 ## Run it
 
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.10.
 
 ```bash
 uv sync
-uv run pytest                       # 36 tests: typing simulation, n-grams, API
+uv run pytest                       # 46 tests: typing simulation, n-grams, API, usage log
 uv run scripts/demo.py --public     # the app, with no private data
 ```
 
@@ -143,6 +162,8 @@ uv run scripts/clean_aac_corpus.py  # public AAC corpora -> data/external/
 uv run scripts/finetune_lm.py --her # LoRA fine-tune (about 5 min on an M4 Mac)
 uv run scripts/evaluate.py          # score setups on her val + Imagine dev
 uv run scripts/demo.py              # the app, on her data
+uv run scripts/demo.py --log        # ...and log real use to data/usage.db
+uv run scripts/usage_report.py      # real savings and speed from that log
 ```
 
 ## Layout
@@ -164,9 +185,10 @@ src/aac/
     server.py          FastAPI: /api/predict, /api/health, the page
     schemas.py         request/response models
     build.py           loads data and builds the predictor (private/public)
+    usage.py           the SQLite usage log (--log)
     static/index.html  the keyboard page
 scripts/               one entry point per pipeline step
-tests/                 hand-counted typing simulations, n-gram checks, API tests
+tests/                 hand-counted typing simulations, n-gram checks, API and log tests
 results/               scores (numbers only, no messages)
 ```
 
@@ -176,4 +198,5 @@ results/               scores (numbers only, no messages)
   computing only the tokens the candidate words use.
 - Turn a few letters or a keyword into a whole sentence, ranked by the LM.
 - Fine-tune on reply pairs so the app can use what the other person just said.
-- A pilot with her speech-language pathologist, measuring real time per message.
+- A pilot with her speech-language pathologist, measuring real time per message
+  with the usage log.

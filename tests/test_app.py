@@ -39,7 +39,7 @@ def test_page_is_served(client):
 
 def test_health_reports_mode_and_setup(client):
     assert client.get("/api/health").json() == {
-        "status": "ok", "mode": "public", "setup": "fake", "phrases": 1}
+        "status": "ok", "mode": "public", "setup": "fake", "phrases": 1, "logging": False}
 
 
 def test_predict_returns_suggestions_and_core_words(client):
