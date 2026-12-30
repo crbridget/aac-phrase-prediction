@@ -198,5 +198,4 @@ results/               scores (numbers only, no messages)
   computing only the tokens the candidate words use.
 - Turn a few letters or a keyword into a whole sentence, ranked by the LM.
 - Fine-tune on reply pairs so the app can use what the other person just said.
-- A pilot with her speech-language pathologist, measuring real time per message
-  with the usage log.
+- A pilot with her, measuring real time per message with the usage log.
